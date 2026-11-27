@@ -1,0 +1,16 @@
+{
+  "name": "Skill Setu — trusted local help",
+  "short_name": "Skill Setu",
+  "description": "Voice-first local skilled help for households and independent workers.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f5f0",
+  "theme_color": "#0b6f66",
+  "lang": "en-IN",
+  "icons": [{
+    "src": "/icon.svg",
+    "sizes": "any",
+    "type": "image/svg+xml",
+    "purpose": "any maskable"
+  }]
+}
