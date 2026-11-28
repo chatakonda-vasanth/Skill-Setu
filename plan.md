@@ -2,35 +2,48 @@
 
 ## Scope
 
-Continue the existing Kurnool pilot interface without replacing its visual system. The current vertical slice is a useful local prototype: customer request creation, browser speech/typed fallback, deterministic local classification, safety guardrails, worker availability and quote acceptance, and admin oversight. The production slice remains a separate integration phase and must not be represented by demo state.
+Continue the existing Kurnool pilot interface without replacing its visual system. Phase 4 adds truthful AI-assisted workflows while preserving Phase 2 authentication/backend seams, Phase 3 marketplace/security foundations, and the current customer, worker and admin surfaces.
 
 ## Design
 
-The existing chosen direction is **civic utility / warm modernism**: mobile civic-tech with the warmth of a neighborhood help desk. Legibility, visible trust cues, equal voice/touch input, plain-language high-stakes actions, ink navy, warm paper, Setu teal and restrained coral remain the governing design principles.
+The existing chosen direction is **civic utility / warm modernism**: mobile civic-tech with the warmth of a neighborhood help desk. Legibility, visible trust cues, equal voice/touch input, plain-language high-stakes actions, ink navy, warm paper, Setu teal and restrained coral remain the governing design principles. AI states must be calm and explicit: listening, processing, review required, unavailable, retry and manual entry are all visible states rather than hidden automation.
 
 ## Current architecture
 
 - `src/main.tsx` mounts the React shell and registers the service worker only in production.
-- `src/App.tsx` retains the existing responsive customer, worker and admin surfaces while coordinating local state, lifecycle callbacks, safety routing and truthful capability messaging.
+- `src/App.tsx` retains the responsive customer, worker and admin surfaces while coordinating local state, lifecycle callbacks, safety routing and truthful capability messaging.
 - `src/lib/domain.ts` contains typed job states, deterministic classification, multilingual keyword rules, safety detection, draft validation and quote parsing.
 - `src/lib/persistence.ts` stores only versioned local workflow state; it deliberately excludes exact addresses, documents and raw image bytes.
 - `src/lib/speech.ts` detects browser speech recognition and text-to-speech and maps EN/TE/HI to Indian locales. It is a browser capability adapter, not Sarvam.
 - `src/lib/supabase.ts` detects optional browser-safe Supabase configuration but does not claim authentication, database execution or RLS verification.
 - `src/lib/backend.ts` is the official-client backend boundary. It implements phone OTP, session/profile operations, customer job reads/writes, atomic lifecycle RPC calls and job-scoped realtime subscriptions. It uses only the anon key and relies on RLS.
-- `supabase/migrations/001_skillsetu_core.sql` is a reviewed migration draft for profiles, worker profiles, jobs, assignments, quotes, histories, audit logs, protection triggers and RLS.
-- `supabase/migrations/002_phase2_security.sql` hardens role insertion, adds a database state machine, status history trigger and security-definer quote/cancel/accept functions.
-- `supabase/migrations/003_phase3_marketplace.sql` adds private job locations, worker document/reverification history, expiry handling, private storage policies, PostGIS matching, notification idempotency/queue state and authenticated rate-limit primitives.
+- `supabase/migrations/001_skillsetu_core.sql`, `002_phase2_security.sql` and `003_phase3_marketplace.sql` provide the reviewed database, state-machine, privacy, storage, matching, notification and rate-limit foundations.
 - `src/*.test.*`, `vitest.config.ts`, `eslint.config.js` and `scripts/smoke.mjs` provide local automated checks.
 - `public/sw.js`, `index.html`, `Dockerfile`, `.env.example` and `public/manus-routes.json` define the current static/container handoff.
 
-## Current product behavior
+## Phase 4 architecture
 
-The browser can preserve the selected language, theme, typed description, active request, availability, quote and review state across refresh. Classification is intentionally labeled local rules. Safety terms route to the safety center and block ordinary matching. Photo selection is filename/size validated only; image bytes are not uploaded or classified. Worker speech playback uses browser text-to-speech when available. Admin/customer/worker role buttons are view switches for this local prototype, not protected sessions.
+The frontend remains a capability-aware client. It may record short audio, accept photos, show draft extraction and require customer confirmation. It never receives Sarvam, LLM, vision or other private provider keys. A future server adapter owns provider requests, timeouts, retries, request IDs, privacy filters and schema validation. The browser calls only narrow application endpoints or Supabase RPCs exposed by the server-safe boundary.
 
-## Production boundary and next implementation phase
+The intelligence contract is versioned and typed. Transcription, extraction, photo classification, worker recommendations, assistant/support responses and safety results each have explicit schemas, bounded enums and business-rule validation. Refusal, timeout, malformed output, rate limit and offline results become typed failures. Existing deterministic rules remain the first safety layer and the fallback category layer.
 
-The configured path now introduces phone OTP authentication and session gating, then persists customer jobs and lifecycle operations through RLS-backed Supabase calls. The next required phase is to apply both migrations to a non-production Supabase project and exercise them with independent customer, worker and admin users. Add PostGIS matching, private document storage, worker verification, rate limits and abuse controls before enabling a pilot. Only then should Sarvam speech/vision, SMS/IVR, payments and support integrations be connected through server adapters with secret management, failure handling and structured schema validation.
+## Implementation order
 
-Phase 3 adds the safe backend seams for those requirements without claiming live delivery: document upload and signed-URL adapters, privacy-preserving distance matching, notification idempotency state and rate-limit primitives. A server-side queue worker and external provider configuration remain mandatory for actual SMS/IVR delivery and retries.
+1. Add provider-neutral Phase 4 contracts and capability states without changing publishing behavior.
+2. Extend voice-first job creation with recording/loading/error/retry/offline/manual states and EN/TE/HI locale handling.
+3. Add the server-boundary adapter contract for multilingual transcription and structured job extraction; keep it unavailable and truthful until a server/provider is configured.
+4. Add photo intake contracts and a non-diagnostic vision adapter boundary with manual review fallback.
+5. Add bounded smart categorization and worker-category recommendations that can suggest but never assign.
+6. Add multilingual assistant and support contracts with typed escalation and optional TTS playback.
+7. Add conservative safety-aware guidance that always treats AI as uncertain and never as a medical, electrical, structural or emergency diagnosis.
+8. Keep customer review/edit/confirmation as a hard gate before local or cloud publication, and add tests proving AI output cannot bypass it.
+9. Add provider-safe environment documentation, retry/timeout behavior, privacy notes and integration-test seams.
+10. Run the existing suite plus Phase 4 contract, security, accessibility and end-to-end state tests after each stage. Live provider/Supabase tests remain a separate credentialed verification step.
 
-No live provider credentials, Supabase execution, OTP, matching, vision, notification, payment or production admin authorization is verified in this repository state.
+## Data and security boundaries
+
+No database migration is needed for the first client/contract stages. Add migration columns or tables only when a live persistence requirement is demonstrated, with RLS, retention and audit behavior designed first. Do not store raw audio or image bytes in local persistence. Provider keys belong in server secrets, never in `VITE_*` variables. Customer text, transcript and image-derived observations are untrusted content and must be delimited against prompt injection. AI cannot publish a job, assign a worker, authorize payment or override safety guidance.
+
+## Completion boundary
+
+The repository can be called Phase 4 locally functional only for behaviors covered by automated tests and visible fallback paths. It cannot be called production-ready until a non-production Supabase project and server-side provider credentials have been used for authenticated, multi-user, storage, provider error and privacy tests. No remote push, main merge or publication is authorized by this plan.

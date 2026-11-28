@@ -1,5 +1,7 @@
 # Skill Setu delivery checklist
 
+## Preserved Phase 2 and Phase 3 outcomes
+
 - [x] Customer can switch language, choose a trade, enter an issue through browser speech or typed fallback, review deterministic local classification, validate an optional photo filename, and publish only after confirmation.
 - [x] Safety rules flag gas, fire, electrical and structural hazards; dangerous jobs open safety guidance and cannot enter ordinary matching.
 - [x] Customer request state, worker availability, quote acceptance, cancellation and admin review survive refresh through privacy-conscious versioned local storage.
@@ -9,10 +11,26 @@
 - [x] Runtime serves `/manus-routes.json`; project has README, `.env.example`, metadata, PWA manifest, service worker, CSP strategy, Dockerfile and reproducible build/smoke commands.
 - [x] Automated checks cover domain rules, safety detection, validation, quote parsing, local persistence, component rendering, accessible names, TypeScript, ESLint, build, preview assets and dependency audit.
 - [x] Supabase migration draft includes profiles, workers, jobs, assignments, quotes, status history, audit logs, protection triggers and RLS policies; it has not been applied or integration-tested here.
-- [x] Optional configured Supabase path now uses official-client OTP/session handling, profile lookup, customer job CRUD, atomic quote/cancel/accept RPC calls and job realtime subscriptions; it does not fall back silently to local state after a configured cloud error.
+- [x] Optional configured Supabase path uses official-client OTP/session handling, profile lookup, customer job CRUD, atomic quote/cancel/accept RPC calls and job realtime subscriptions; it does not fall back silently to local state after a configured cloud error.
 - [x] Phase 3 migration adds private job locations, spatial worker matching, private worker-document storage policies, verification history/expiry fields, notification queue/idempotency records and authenticated rate-limit primitives.
 - [x] Phase 3 client adapters validate and upload worker documents, create short-lived signed URLs, call spatial matching and enqueue idempotent notifications; unavailable cloud paths fail closed.
 - [x] Static migration contract checks cover ordered files, service-role absence, policy syntax and required Phase 3 security objects.
+
+## Phase 4 outcomes
+
+- [ ] Voice-first job creation keeps typed/manual entry available and exposes truthful listening, processing, error, retry and offline states.
+- [ ] Speech-to-text contracts support English, Telugu and Hindi through a server-only provider boundary, with browser/manual fallback and no private key in frontend output.
+- [ ] Structured AI extraction returns validated category, problem description, urgency and scheduling fields and never publishes without customer review and confirmation.
+- [ ] Photo intake validates size/type and exposes a non-diagnostic classification boundary with manual category selection when the provider is unavailable.
+- [ ] Smart categorization and worker recommendations are constrained to known categories, explain uncertainty and cannot directly assign a worker.
+- [ ] Multilingual assistant and AI support responses are provider-backed only when configured, identify escalation needs, do not fabricate account state and provide typed fallback otherwise.
+- [ ] Safety-aware guidance keeps deterministic hazard rules as the first layer, treats AI as uncertain, shows immediate guidance and routes high-risk cases away from ordinary matching.
+- [ ] Loading, timeout, retry, rate-limit, malformed-response, offline and manual-fallback behavior is covered by unit, integration, security, accessibility and end-to-end state tests.
+- [ ] Documentation records provider choices, changed files, secret boundaries, retention expectations and the difference between local functionality and live integration.
+
+## External verification still required
+
 - [ ] Apply migrations `001_skillsetu_core.sql` and `002_phase2_security.sql` to a non-production Supabase project and run authenticated multi-user RLS tests.
 - [ ] Apply `003_phase3_marketplace.sql` to a non-production project and run independent customer/worker/admin, private-storage, matching, concurrent-acceptance, realtime-authorization and notification-queue tests.
-- [ ] Production integration remains open: a server-side notification worker/provider, retry execution, PostGIS deployment validation, worker verification UI, Sarvam speech/vision, SMS/IVR, Razorpay, abuse controls, operational monitoring and complete production admin workflows require provider configuration and end-to-end tests.
+- [ ] Configure a server runtime and provider secrets, then run live Sarvam STT/TTS, structured LLM, vision, timeout/retry, privacy and rate-limit tests.
+- [ ] Production integration remains open: server-side notification worker/provider, retry execution, PostGIS deployment validation, worker verification UI, SMS/IVR, Razorpay, abuse controls, operational monitoring and complete production admin workflows require provider configuration and end-to-end tests.
