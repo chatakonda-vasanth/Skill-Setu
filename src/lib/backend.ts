@@ -124,10 +124,61 @@ export async function acceptJob(jobId: string, quoteId: string): Promise<Backend
   return result(null, response.error);
 }
 
+export async function uploadWorkerDocument(input: { workerId: string; documentType: 'government_id' | 'trade_certificate' | 'selfie' | 'address_proof'; file: File }): Promise<BackendResult<{ id: string; path: string }>> {
+  const client = clientOrError();
+  if (client.error) return { data: null, error: client.error };
+  if (input.file.size > 10 * 1024 * 1024) return { data: null, error: new Error('Document must be 10 MB or smaller.') };
+  if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(input.file.type)) return { data: null, error: new Error('Use a JPG, PNG, WEBP or PDF document.') };
+  const session = await client.data.auth.getSession();
+  if (session.data.session?.user.id !== input.workerId) return { data: null, error: new Error('You may upload documents only for your own worker profile.') };
+  const path = `${input.workerId}/${crypto.randomUUID()}-${input.file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+  const upload = await client.data.storage.from('worker-documents').upload(path, input.file, { upsert: false, contentType: input.file.type });
+  if (upload.error) return { data: null, error: new Error(upload.error.message) };
+  const record = await client.data.from('worker_documents').insert({ worker_id: input.workerId, document_type: input.documentType, storage_path: path }).select('id, storage_path').single();
+  if (record.error) { await client.data.storage.from('worker-documents').remove([path]); return { data: null, error: new Error(record.error.message) }; }
+  return { data: { id: String(record.data.id), path: String(record.data.storage_path) }, error: null };
+}
+
+export async function createPrivateDocumentUrl(path: string, expiresInSeconds = 300): Promise<BackendResult<string>> {
+  const client = clientOrError();
+  if (client.error) return { data: null, error: client.error };
+  if (!path || path.includes('..')) return { data: null, error: new Error('Invalid private document path.') };
+  const response = await client.data.storage.from('worker-documents').createSignedUrl(path, expiresInSeconds);
+  return response.error ? { data: null, error: new Error(response.error.message) } : { data: response.data.signedUrl, error: null };
+}
+
+export async function reviewWorkerDocument(documentId: string, status: 'approved' | 'rejected' | 'expired', rejectionReason?: string): Promise<BackendResult<null>> {
+  const client = clientOrError();
+  if (client.error) return { data: null, error: client.error };
+  const response = await client.data.from('worker_documents').update({ status, reviewed_by: (await client.data.auth.getUser()).data.user?.id, reviewed_at: new Date().toISOString(), rejection_reason: rejectionReason?.trim() || null }).eq('id', documentId);
+  return result(null, response.error);
+}
+
+export async function findMatchingWorkers(jobId: string, radiusKm?: number): Promise<BackendResult<Array<{ workerId: string; distanceKm: number }>>> {
+  const client = clientOrError();
+  if (client.error) return { data: null, error: client.error };
+  const response = await client.data.rpc('find_matching_workers', { p_job_id: jobId, p_radius_km: radiusKm ?? null });
+  if (response.error) return { data: null, error: new Error(response.error.message) };
+  return { data: (response.data ?? []).map((row: { worker_id: string; distance_km: number }) => ({ workerId: row.worker_id, distanceKm: row.distance_km })), error: null };
+}
+
+export async function enqueueNotification(input: { recipientId: string; jobId: string; channel: 'sms' | 'ivr' | 'in_app'; templateKey: string; payload: Record<string, unknown>; idempotencyKey: string }): Promise<BackendResult<{ id: string; status: string }>> {
+  const client = clientOrError();
+  if (client.error) return { data: null, error: client.error };
+  const response = await client.data.rpc('enqueue_notification', { p_recipient_id: input.recipientId, p_job_id: input.jobId, p_channel: input.channel, p_template_key: input.templateKey, p_payload: input.payload, p_idempotency_key: input.idempotencyKey });
+  return response.error ? { data: null, error: new Error(response.error.message) } : { data: { id: String(response.data.id), status: String(response.data.status) }, error: null };
+}
+
 export function subscribeToJob(jobId: string, callback: (job: ServiceJob) => void): { unsubscribe: () => void } {
   const client = supabase;
   if (!client) return { unsubscribe: () => undefined };
-  const channel: RealtimeChannel = client.channel(`job:${jobId}`).on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'jobs', filter: `id=eq.${jobId}` }, (payload) => callback(mapJob(payload.new)));
+  let lastEvent = '';
+  const channel: RealtimeChannel = client.channel(`job:${jobId}`).on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'jobs', filter: `id=eq.${jobId}` }, (payload) => {
+    const eventKey = `${payload.commit_timestamp ?? ''}:${JSON.stringify(payload.new)}`;
+    if (eventKey === lastEvent) return;
+    lastEvent = eventKey;
+    callback(mapJob(payload.new));
+  });
   void channel.subscribe();
   return { unsubscribe: () => { void client.removeChannel(channel); } };
 }

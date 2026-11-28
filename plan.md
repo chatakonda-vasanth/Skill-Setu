@@ -19,6 +19,7 @@ The existing chosen direction is **civic utility / warm modernism**: mobile civi
 - `src/lib/backend.ts` is the official-client backend boundary. It implements phone OTP, session/profile operations, customer job reads/writes, atomic lifecycle RPC calls and job-scoped realtime subscriptions. It uses only the anon key and relies on RLS.
 - `supabase/migrations/001_skillsetu_core.sql` is a reviewed migration draft for profiles, worker profiles, jobs, assignments, quotes, histories, audit logs, protection triggers and RLS.
 - `supabase/migrations/002_phase2_security.sql` hardens role insertion, adds a database state machine, status history trigger and security-definer quote/cancel/accept functions.
+- `supabase/migrations/003_phase3_marketplace.sql` adds private job locations, worker document/reverification history, expiry handling, private storage policies, PostGIS matching, notification idempotency/queue state and authenticated rate-limit primitives.
 - `src/*.test.*`, `vitest.config.ts`, `eslint.config.js` and `scripts/smoke.mjs` provide local automated checks.
 - `public/sw.js`, `index.html`, `Dockerfile`, `.env.example` and `public/manus-routes.json` define the current static/container handoff.
 
@@ -29,5 +30,7 @@ The browser can preserve the selected language, theme, typed description, active
 ## Production boundary and next implementation phase
 
 The configured path now introduces phone OTP authentication and session gating, then persists customer jobs and lifecycle operations through RLS-backed Supabase calls. The next required phase is to apply both migrations to a non-production Supabase project and exercise them with independent customer, worker and admin users. Add PostGIS matching, private document storage, worker verification, rate limits and abuse controls before enabling a pilot. Only then should Sarvam speech/vision, SMS/IVR, payments and support integrations be connected through server adapters with secret management, failure handling and structured schema validation.
+
+Phase 3 adds the safe backend seams for those requirements without claiming live delivery: document upload and signed-URL adapters, privacy-preserving distance matching, notification idempotency state and rate-limit primitives. A server-side queue worker and external provider configuration remain mandatory for actual SMS/IVR delivery and retries.
 
 No live provider credentials, Supabase execution, OTP, matching, vision, notification, payment or production admin authorization is verified in this repository state.

@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:smoke": "node scripts/smoke.mjs",
+    "test:migrations": "node scripts/validate-migrations.mjs",
     "test:a11y": "vitest run src/a11y.test.tsx"
   },
   "dependencies": {
