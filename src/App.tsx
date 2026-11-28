@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Activity,
@@ -8,7 +8,6 @@ import {
   Banknote,
   Bell,
   BriefcaseBusiness,
-  CarFront,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -25,17 +24,14 @@ import {
   LayoutDashboard,
   LockKeyhole,
   MapPin,
-  Menu,
   MessageSquare,
   Mic,
   Moon,
   MoreHorizontal,
-  Navigation,
   PhoneCall,
   Plus,
   Radio,
   Search,
-  Send,
   Settings2,
   Shield,
   ShieldCheck,
@@ -49,18 +45,14 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { classifyIssue, createId, parseQuote, validateJobDraft } from './lib/domain';
+import type { Language, PersistedState, ServiceJob } from './lib/domain';
+import { loadState, saveState } from './lib/persistence';
+import { browserSpeechRecognitionAvailable, speakText, startBrowserSpeechRecognition } from './lib/speech';
+import { backendStatus, supabaseConfigured } from './lib/supabase';
 
 type Role = 'customer' | 'worker' | 'admin';
-type Language = 'EN' | 'TE' | 'HI';
 type View = 'overview' | 'requests' | 'safety' | 'verification' | 'jobs' | 'earnings';
-
-type Job = {
-  trade: string;
-  issue: string;
-  urgency: 'Normal' | 'High';
-  language: string;
-  status: string;
-};
 
 const copy = {
   EN: {
@@ -120,29 +112,60 @@ const workers = [
   { name: 'Imran Shaik', trade: 'Appliance repair', rating: '4.7', jobs: '64 jobs', distance: '3.1 km', initials: 'IS', tone: 'purple', verified: 'ID verified' },
 ];
 
-const initialJob: Job = {
+const initialJob: ServiceJob = {
+  id: createId(),
+  createdAt: new Date().toISOString(),
   trade: 'Plumber',
   issue: 'Kitchen tap is leaking continuously',
   urgency: 'High',
   language: 'Telugu detected',
-  status: 'Draft',
+  status: 'draft',
+  safetyFlag: false,
+  safetyReasons: [],
+  locality: 'Kurnool locality',
+  inputSource: 'manual',
+  classificationSource: 'manual',
 };
 
 function App() {
+  const [storedState] = useState<PersistedState>(() => loadState());
   const [role, setRole] = useState<Role>('customer');
-  const [language, setLanguage] = useState<Language>('EN');
-  const [isDark, setIsDark] = useState(false);
+  const [language, setLanguage] = useState<Language>(() => storedState.language);
+  const [isDark, setIsDark] = useState(() => storedState.isDark);
   const [activeView, setActiveView] = useState<View>('overview');
   const [isRecording, setIsRecording] = useState(false);
-  const [hasTranscript, setHasTranscript] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState('Plumbing');
-  const [job, setJob] = useState<Job>(initialJob);
-  const [isPublished, setIsPublished] = useState(false);
-  const [available, setAvailable] = useState(true);
-  const [accepted, setAccepted] = useState(false);
-  const [quote, setQuote] = useState('650');
+  const [hasTranscript, setHasTranscript] = useState(() => Boolean(storedState.transcript));
+  const [selectedCategory, setSelectedCategory] = useState(() => storedState.selectedCategory);
+  const [job, setJob] = useState<ServiceJob>(() => storedState.activeJob ?? initialJob);
+  const [isPublished, setIsPublished] = useState(() => Boolean(storedState.activeJob));
+  const [available, setAvailable] = useState(() => storedState.workerAvailable);
+  const [accepted, setAccepted] = useState(() => Boolean(storedState.workerAcceptedJobId));
+  const [quote, setQuote] = useState(() => storedState.workerQuote === null ? '' : String(storedState.workerQuote));
+  const [typedIssue, setTypedIssue] = useState(() => storedState.typedIssue);
+  const [photoName, setPhotoName] = useState(() => storedState.activeJob?.photoName ?? '');
+  const [photoError, setPhotoError] = useState('');
+  const [showTypedFallback, setShowTypedFallback] = useState(false);
+  const [reviewedWorkerIds, setReviewedWorkerIds] = useState(() => storedState.reviewedWorkerIds);
   const [toast, setToast] = useState('');
+  const speechRef = useRef<ReturnType<typeof startBrowserSpeechRecognition>>(null);
   const t = copy[language];
+
+  useEffect(() => {
+    saveState({
+      version: 1,
+      language,
+      isDark,
+      selectedCategory,
+      typedIssue,
+      transcript: hasTranscript ? job.issue : '',
+      activeJob: isPublished ? job : null,
+      workerAvailable: available,
+      workerAcceptedJobId: accepted ? job.id : null,
+      workerQuote: parseQuote(quote),
+      notificationCount: storedState.notificationCount,
+      reviewedWorkerIds,
+    });
+  }, [language, isDark, selectedCategory, typedIssue, hasTranscript, job, isPublished, available, accepted, quote, reviewedWorkerIds, storedState.notificationCount]);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -152,35 +175,104 @@ function App() {
   const changeRole = (nextRole: Role) => {
     setRole(nextRole);
     setActiveView('overview');
-    setIsPublished(false);
-    setAccepted(false);
     showToast(nextRole === 'customer' ? 'Customer view ready' : nextRole === 'worker' ? 'Worker view ready' : 'Admin view ready');
   };
 
+  const applyDescription = (text: string, source: 'speech' | 'typed') => {
+    const classification = classifyIssue(text, selectedCategory === 'Appliance' ? 'Appliance technician' : selectedCategory === 'Electrical' ? 'Electrician' : selectedCategory === 'Carpentry' ? 'Carpenter' : 'Plumber');
+    setTypedIssue(text);
+    setHasTranscript(true);
+    setJob((current: ServiceJob) => ({
+      ...current,
+      id: current.id || createId(),
+      createdAt: current.createdAt || new Date().toISOString(),
+      trade: classification.trade,
+      issue: classification.issue,
+      urgency: classification.urgency,
+      language: language === 'TE' ? 'Telugu' : language === 'HI' ? 'Hindi' : 'English',
+      status: classification.safetyFlag ? 'safety_escalated' : 'draft',
+      safetyFlag: classification.safetyFlag,
+      safetyReasons: classification.safetyReasons,
+      inputSource: source,
+      classificationSource: 'local-rules',
+      photoName: photoName || undefined,
+    }));
+    setActiveView(classification.safetyFlag ? 'safety' : 'overview');
+    showToast(classification.safetyFlag ? 'Safety words detected. Review the safety guidance before continuing.' : 'Description structured locally. Review it before publishing.');
+  };
+
   const startVoiceCapture = () => {
-    if (isRecording) return;
+    if (isRecording) {
+      speechRef.current?.stop();
+      return;
+    }
+    if (!browserSpeechRecognitionAvailable()) {
+      setShowTypedFallback(true);
+      showToast('Browser speech recognition is unavailable. Type the issue instead.');
+      return;
+    }
     setIsRecording(true);
-    showToast('Listening for 3 seconds… speak naturally');
-    window.setTimeout(() => {
-      setIsRecording(false);
-      setHasTranscript(true);
-      setJob((current) => ({ ...current, status: 'Ready for review' }));
-      showToast('Transcript ready — review before publishing');
-    }, 1800);
+    showToast('Listening with your browser microphone…');
+    speechRef.current = startBrowserSpeechRecognition({
+      language,
+      onResult: (text) => applyDescription(text, 'speech'),
+      onError: (message) => { setIsRecording(false); setShowTypedFallback(true); showToast(message); },
+      onEnd: () => setIsRecording(false),
+    });
+    if (!speechRef.current) setIsRecording(false);
   };
 
   const chooseCategory = (category: string) => {
     setSelectedCategory(category);
     const mapped = category === 'Electrical' ? 'Electrician' : category === 'Carpentry' ? 'Carpenter' : category === 'Appliance' ? 'Appliance technician' : 'Plumber';
-    setJob((current) => ({ ...current, trade: mapped, issue: category === 'Electrical' ? 'Power point is sparking near the kitchen counter' : current.issue }));
+    setJob((current: ServiceJob) => ({ ...current, trade: mapped, issue: category === 'Electrical' ? 'Power point is sparking near the kitchen counter' : current.issue }));
     setHasTranscript(false);
   };
 
   const publishRequest = () => {
+    const errors = validateJobDraft({ issue: job.issue, trade: job.trade, photoName });
+    if (errors.length > 0) { showToast(errors[0]); return; }
+    if (job.safetyFlag) {
+      setJob((current: ServiceJob) => ({ ...current, status: 'safety_escalated' }));
+      setActiveView('safety');
+      showToast('This request is safety-escalated and cannot be sent as an ordinary booking.');
+      return;
+    }
     setIsPublished(true);
-    setJob((current) => ({ ...current, status: 'Finding a verified worker' }));
+    setJob((current: ServiceJob) => ({ ...current, status: 'searching' }));
     setActiveView('requests');
-    showToast('Request published. Nearby verified workers are being alerted.');
+    showToast('Request saved on this device. A configured backend is required to alert real workers.');
+  };
+
+  const cancelRequest = () => {
+    setJob((current: ServiceJob) => ({ ...current, status: 'cancelled' }));
+    setIsPublished(false);
+    showToast('Request cancelled on this device.');
+  };
+
+  const acceptWorkerJob = () => {
+    if (job.safetyFlag || job.status !== 'searching') { showToast('Only an ordinary searching request can be accepted.'); return; }
+    const parsedQuote = parseQuote(quote);
+    if (parsedQuote === null) { showToast('Enter a valid visit quote between ₹0 and ₹100,000.'); return; }
+    setQuote(String(parsedQuote));
+    setAccepted(true);
+    setJob((current: ServiceJob) => ({ ...current, status: 'accepted' }));
+    showToast('Job accepted locally. A configured backend is required to notify the customer.');
+  };
+
+  const resetDraft = () => {
+    setActiveView('overview');
+    setHasTranscript(false);
+    setTypedIssue('');
+    setPhotoName('');
+    setPhotoError('');
+    setJob({ ...initialJob, id: createId(), createdAt: new Date().toISOString(), issue: '', status: 'draft' });
+    setIsPublished(false);
+  };
+
+  const reviewWorker = (id: string) => {
+    setReviewedWorkerIds((current) => current.includes(id) ? current : [...current, id]);
+    showToast('Review marked locally. Admin-authenticated persistence requires Supabase.');
   };
 
   return (
@@ -230,7 +322,7 @@ function App() {
       <main className="main-content">
         <header className="topbar">
           <div className="mobile-brand"><div className="brand-mark small" aria-hidden="true"><span /><span /><span /></div><strong>skill setu</strong></div>
-          <div className="breadcrumbs"><span>Tuesday, 27 May 2026</span><span className="dot-sep">·</span><span className="location"><MapPin size={14} /> Kurnool, Andhra Pradesh</span></div>
+            <div className="breadcrumbs"><span>Tuesday, 27 May 2026</span><span className="dot-sep">·</span><span className="location"><MapPin size={14} /> Kurnool, Andhra Pradesh</span><span className="persistence-note" title={backendStatus}>{supabaseConfigured ? 'Cloud adapter configured' : 'Local device mode'}</span></div>
           <div className="topbar-actions">
             <button className="language-toggle" onClick={() => setLanguage(language === 'EN' ? 'TE' : language === 'TE' ? 'HI' : 'EN')} aria-label="Change language"><Languages size={17} /><span>{language}</span></button>
             <button className="icon-button" onClick={() => setIsDark(!isDark)} aria-label={isDark ? 'Use light theme' : 'Use dark theme'}>{isDark ? <Sun size={18} /> : <Moon size={18} />}</button>
@@ -239,16 +331,16 @@ function App() {
         </header>
 
         <div className="content-wrap">
-          {role === 'customer' && <CustomerView {...{ activeView, t, hasTranscript, isRecording, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast }} />}
-          {role === 'worker' && <WorkerView {...{ activeView, available, setAvailable, accepted, setAccepted, quote, setQuote, showToast }} />}
-          {role === 'admin' && <AdminView {...{ activeView, showToast }} />}
+          {role === 'customer' && <CustomerView {...{ activeView, t, hasTranscript, isRecording, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, cancelRequest, resetDraft }} />}
+          {role === 'worker' && <WorkerView {...{ activeView, available, setAvailable, accepted, quote, setQuote, acceptWorkerJob, showToast }} />}
+          {role === 'admin' && <AdminView {...{ activeView, showToast, reviewWorker }} />}
         </div>
       </main>
 
       <nav className="mobile-nav" aria-label="Mobile navigation">
         <button className={activeView === 'overview' ? 'active' : ''} onClick={() => setActiveView('overview')}><LayoutDashboard size={20} /><span>{role === 'customer' ? t.home : t.overview}</span></button>
         <button className={activeView === (role === 'admin' ? 'verification' : role === 'worker' ? 'jobs' : 'requests') ? 'active' : ''} onClick={() => setActiveView(role === 'admin' ? 'verification' : role === 'worker' ? 'jobs' : 'requests')}><Radio size={20} /><span>{role === 'admin' ? t.verification : role === 'worker' ? t.jobs : t.requests}</span></button>
-        <button className={activeView === 'safety' ? 'active' : ''} onClick={() => setActiveView('safety')}><Siren size={20} /><span>{role === 'customer' ? t.safety : 'Support'}</span></button>
+        <button className={activeView === (role === 'admin' ? 'jobs' : role === 'worker' ? 'earnings' : 'safety') ? 'active' : ''} onClick={() => setActiveView(role === 'admin' ? 'jobs' : role === 'worker' ? 'earnings' : 'safety')}><Siren size={20} /><span>{role === 'customer' ? t.safety : role === 'worker' ? t.earnings : t.liveJobs}</span></button>
       </nav>
 
       {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button onClick={() => setToast('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
@@ -260,9 +352,9 @@ function NavItem({ icon, label, active, onClick, badge }: { icon: ReactNode; lab
   return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{badge && <em>{badge}</em>}</button>;
 }
 
-function CustomerView({ activeView, t, hasTranscript, isRecording, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast }: any) {
-  if (activeView === 'safety') return <CustomerSafety onBack={() => showToast('Return to the home tab to create a request')} />;
-  if (activeView === 'requests') return <CustomerRequests isPublished={isPublished} job={job} onNew={() => showToast('Choose a category above to start a fresh request')} />;
+function CustomerView({ activeView, t, hasTranscript, isRecording, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, cancelRequest, resetDraft }: any) {
+  if (activeView === 'safety') return <CustomerSafety onBack={() => resetDraft()} />;
+  if (activeView === 'requests') return <CustomerRequests isPublished={isPublished} job={job} onNew={resetDraft} onCancel={cancelRequest} />;
   return <>
     <section className="page-heading">
       <div><div className="eyebrow">CUSTOMER HOME <span className="live-dot" /> DEMO MODE</div><h1>Good morning, Vasanth <span className="wave">✦</span></h1><p>Tell us what went wrong. We’ll help you find trusted local help, without the runaround.</p></div>
@@ -279,7 +371,8 @@ function CustomerView({ activeView, t, hasTranscript, isRecording, selectedCateg
           </button>
         </div>
         <div className="voice-hint"><Volume2 size={16} /><span>Try saying “Kitchen tap is leaking continuously”</span><span className="hint-lang">తెలుగు · हिंदी</span></div>
-        {hasTranscript && <div className="transcript-block"><div className="transcript-head"><div><span className="status-dot green" /> TRANSCRIPT READY <span className="confidence">92% confidence</span></div><button onClick={() => showToast('Transcript editing is ready in the production flow')}><MessageSquare size={14} /> Edit words</button></div><p>“Kitchen tap is leaking continuously”</p></div>}
+        {(showTypedFallback || hasTranscript) && <div className="transcript-block"><div className="transcript-head"><div><span className="status-dot green" /> {hasTranscript ? 'DESCRIPTION READY' : 'TYPE YOUR ISSUE'} <span className="confidence">Local rules only</span></div><button onClick={() => setShowTypedFallback(!showTypedFallback)}><MessageSquare size={14} /> {showTypedFallback ? 'Hide' : 'Edit words'}</button></div><textarea aria-label="Issue description" value={typedIssue} onChange={(e) => setTypedIssue(e.target.value)} onBlur={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')} placeholder="Example: Kitchen tap is leaking continuously" rows={3} /><button className="ghost-button" onClick={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')}>Structure description</button></div>}
+        <div className="photo-input"><label htmlFor="issue-photo">Optional issue photo</label><input id="issue-photo" type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { setPhotoError('Photo must be 5 MB or smaller.'); setPhotoName(''); return; } setPhotoError(''); setPhotoName(file.name); setJob((current: ServiceJob) => ({ ...current, photoName: file.name })); }} /><small>{photoName ? `Selected locally: ${photoName}` : 'Photo classification is not connected; no image is uploaded.'}</small>{photoError && <span className="form-error">{photoError}</span>}</div>
         <div className="category-row"><span>Or choose a category</span><div className="category-chips">{categoryData.map(({ label, local, icon: Icon, color }) => <button key={label} className={`category-chip ${selectedCategory === label ? 'selected' : ''}`} onClick={() => chooseCategory(label)}><span className={`category-icon ${color}`}><Icon size={16} /></span><span>{label}</span><small>{local}</small></button>)}</div></div>
         {hasTranscript && <div className="confirmation-panel"><div className="confirm-header"><div><span className="section-label"><Sparkles size={14} /> AI SUMMARY</span><h3>Does this look right?</h3></div><span className="ai-badge">Assistive only</span></div><div className="confirm-grid"><ConfirmField label="Trade" value={job.trade} icon={<Wrench size={15} />} /><ConfirmField label="Issue" value={job.issue} icon={<MessageSquare size={15} />} /><ConfirmField label="Urgency" value={job.urgency} icon={<Clock3 size={15} />} accent="orange" /><ConfirmField label="Language" value={job.language} icon={<Languages size={15} />} /></div><div className="confirm-actions"><button className="ghost-button" onClick={() => showToast('You can always choose a trade manually')}><Settings2 size={16} /> Change details</button><button className="primary-button" onClick={publishRequest}>{t.publish} <ArrowRight size={17} /></button></div></div>}
       </div>
@@ -302,8 +395,9 @@ function WorkerCard({ worker, onClick }: { worker: typeof workers[number]; onCli
   return <button className="worker-card card" onClick={onClick}><div className={`avatar avatar-${worker.tone}`}>{worker.initials}<span className="avatar-check"><Check size={10} /></span></div><div className="worker-card-main"><div className="worker-card-name"><strong>{worker.name}</strong><BadgeCheck size={15} /></div><p>{worker.trade} · <span className="star">★</span> {worker.rating} <span className="muted">({worker.jobs})</span></p><small><MapPin size={12} /> {worker.distance} away · {worker.verified}</small></div><ChevronRight size={18} className="card-arrow" /></button>;
 }
 
-function CustomerRequests({ isPublished, job, onNew }: { isPublished: boolean; job: Job; onNew: () => void }) {
-  return <><section className="page-heading"><div><div className="eyebrow">CUSTOMER HOME</div><h1>My requests</h1><p>Keep an eye on active help and see what’s already been completed.</p></div><button className="primary-button" onClick={onNew}><Plus size={17} /> New request</button></section><div className="request-layout"><div className="request-main">{isPublished ? <div className="active-request card"><div className="request-status-line"><span className="status-pill searching"><span /> {job.status}</span><span className="request-time">Just now · Request #SS-2048</span></div><div className="request-title"><div className="category-icon teal"><Droplets size={21} /></div><div><h2>{job.issue}</h2><p>{job.trade} · {job.urgency} urgency · Telugu</p></div><MoreHorizontal size={20} /></div><div className="progress-track"><div className="progress-step done"><span><Check size={13} /></span><small>Request sent</small></div><div className="progress-line active" /><div className="progress-step current"><span><Search size={13} /></span><small>Finding nearby</small></div><div className="progress-line" /><div className="progress-step"><span><UserRoundCheck size={13} /></span><small>Worker accepts</small></div><div className="progress-line" /><div className="progress-step"><span><CheckCircle2 size={13} /></span><small>Complete</small></div></div><div className="matching-note"><div className="pulse-icon"><Radio size={17} /></div><div><strong>We’re alerting 4 verified plumbers within 5 km</strong><p>Your exact address is hidden until you approve a match.</p></div><Clock3 size={18} /></div><div className="request-actions"><button className="secondary-button"><PhoneCall size={16} /> Call support</button><button className="ghost-button"><X size={16} /> Cancel request</button></div></div> : <div className="empty-request card"><div className="empty-illustration"><Radio size={28} /></div><h2>No active requests</h2><p>When you ask for help, your live status and worker match will show here.</p><button className="primary-button" onClick={onNew}><Plus size={17} /> Create a request</button></div>}<div className="section-heading compact"><div><span className="eyebrow">PAST ACTIVITY</span><h2>Recent requests</h2></div></div><div className="history-row card"><div className="category-icon orange"><Zap size={18} /></div><div><strong>Switchboard repair</strong><p>Electrician · 16 May 2026</p></div><span className="status-pill complete"><Check size={13} /> Completed</span><ChevronRight size={18} /></div><div className="history-row card"><div className="category-icon violet"><Hammer size={18} /></div><div><strong>Loose cupboard hinge</strong><p>Carpenter · 04 Apr 2026</p></div><span className="status-pill complete"><Check size={13} /> Completed</span><ChevronRight size={18} /></div></div><aside className="request-aside"><div className="small-trust-card card"><ShieldCheck size={22} /><h3>Your privacy, built in</h3><p>Workers see your locality and request details first. Your exact address is shared only after you accept a match.</p><div className="mini-rule" /><span><LockKeyhole size={14} /> Private by default</span></div><div className="help-card card"><Headphones size={20} /><div><strong>Need help speaking?</strong><p>A family member or Setu support can help you create a request.</p></div><ArrowRight size={17} /></div></aside></div></>;
+function CustomerRequests({ isPublished, job, onNew, onCancel }: { isPublished: boolean; job: ServiceJob; onNew: () => void; onCancel: () => void }) {
+  const safety = job.status === 'safety_escalated';
+  return <><section className="page-heading"><div><div className="eyebrow">CUSTOMER HOME</div><h1>My requests</h1><p>Keep an eye on active help and see what’s already been completed.</p></div><button className="primary-button" onClick={onNew}><Plus size={17} /> New request</button></section><div className="request-layout"><div className="request-main">{isPublished ? <div className="active-request card"><div className="request-status-line"><span className={`status-pill ${safety ? 'review' : 'searching'}`}><span /> {safety ? 'Safety review required' : job.status}</span><span className="request-time">Just now · Request #SS-2048</span></div><div className="request-title"><div className="category-icon teal"><Droplets size={21} /></div><div><h2>{job.issue}</h2><p>{job.trade} · {job.urgency} urgency · {job.language}</p></div><MoreHorizontal size={20} /></div>{safety ? <div className="matching-note"><div className="pulse-icon"><Siren size={17} /></div><div><strong>Ordinary matching is blocked</strong><p>Review the safety center guidance and contact emergency services if there is immediate danger.</p></div></div> : <><div className="progress-track"><div className="progress-step done"><span><Check size={13} /></span><small>Request saved</small></div><div className="progress-line active" /><div className="progress-step current"><span><Search size={13} /></span><small>Finding nearby</small></div><div className="progress-line" /><div className="progress-step"><span><UserRoundCheck size={13} /></span><small>Worker accepts</small></div><div className="progress-line" /><div className="progress-step"><span><CheckCircle2 size={13} /></span><small>Complete</small></div></div><div className="matching-note"><div className="pulse-icon"><Radio size={17} /></div><div><strong>Local preview only</strong><p>A configured backend is required to alert verified workers.</p></div><Clock3 size={18} /></div></>}<div className="request-actions"><button className="secondary-button" onClick={() => window.alert('Demo only: support handoff would open here.')}><PhoneCall size={16} /> Call support</button>{!safety && <button className="ghost-button" onClick={onCancel}><X size={16} /> Cancel request</button>}</div></div> : <div className="empty-request card"><div className="empty-illustration"><Radio size={28} /></div><h2>No active requests</h2><p>When you ask for help, your live status and worker match will show here.</p><button className="primary-button" onClick={onNew}><Plus size={17} /> Create a request</button></div>}<div className="section-heading compact"><div><span className="eyebrow">PAST ACTIVITY</span><h2>Recent requests</h2></div></div><div className="history-row card"><div className="category-icon orange"><Zap size={18} /></div><div><strong>Switchboard repair</strong><p>Electrician · 16 May 2026</p></div><span className="status-pill complete"><Check size={13} /> Completed</span><ChevronRight size={18} /></div><div className="history-row card"><div className="category-icon violet"><Hammer size={18} /></div><div><strong>Loose cupboard hinge</strong><p>Carpenter · 04 Apr 2026</p></div><span className="status-pill complete"><Check size={13} /> Completed</span><ChevronRight size={18} /></div></div><aside className="request-aside"><div className="small-trust-card card"><ShieldCheck size={22} /><h3>Your privacy, built in</h3><p>Workers see your locality and request details first. Your exact address is shared only after you accept a match.</p><div className="mini-rule" /><span><LockKeyhole size={14} /> Private by default</span></div><div className="help-card card"><Headphones size={20} /><div><strong>Need help speaking?</strong><p>A family member or Setu support can help you create a request.</p></div><ArrowRight size={17} /></div></aside></div></>;
 }
 
 function CustomerSafety({ onBack }: { onBack: () => void }) {
@@ -311,9 +405,9 @@ function CustomerSafety({ onBack }: { onBack: () => void }) {
   return <><section className="page-heading"><div><div className="eyebrow">SAFETY CENTER</div><h1>When something feels unsafe</h1><p>Skill Setu can help you find a worker, but it is not a replacement for emergency services.</p></div><button className="secondary-button" onClick={onBack}><ArrowRight size={16} className="rotate-180" /> Back to home</button></section><div className="emergency-banner"><div className="emergency-badge"><Siren size={21} /></div><div><strong>If there is immediate danger</strong><p>Move away, warn others nearby, and contact your local emergency service. Do not wait for a worker match.</p></div><button className="danger-button" onClick={() => window.alert('Demo only: emergency call handoff would open here.')}>Call emergency help</button></div><div className="danger-grid">{dangers.map(({ icon: Icon, title, body }) => <div className="danger-card card" key={title}><div className="danger-icon"><Icon size={20} /></div><h3>{title}</h3><p>{body}</p><button className="text-button">Read guidance <ArrowRight size={15} /></button></div>)}</div><div className="safety-principles card"><div><span className="section-label">SETU PROMISE</span><h2>Human confirmation stays in the loop.</h2><p>AI can help translate or structure what you say. It never authorizes payments, verifies identity, or makes a safety-critical decision on its own.</p></div><div className="principle-list"><span><CheckCircle2 size={17} /> Confirm before publish</span><span><CheckCircle2 size={17} /> Escalate dangerous jobs</span><span><CheckCircle2 size={17} /> Report or block abuse</span></div></div></>;
 }
 
-function WorkerView({ activeView, available, setAvailable, accepted, setAccepted, quote, setQuote, showToast }: { activeView: View; available: boolean; setAvailable: (value: boolean) => void; accepted: boolean; setAccepted: (value: boolean) => void; quote: string; setQuote: (value: string) => void; showToast: (message: string) => void }) {
+function WorkerView({ activeView, available, setAvailable, accepted, quote, setQuote, acceptWorkerJob, showToast }: { activeView: View; available: boolean; setAvailable: (value: boolean) => void; accepted: boolean; quote: string; setQuote: (value: string) => void; acceptWorkerJob: () => void; showToast: (message: string) => void }) {
   if (activeView === 'earnings') return <WorkerEarnings />;
-  return <><section className="page-heading"><div><div className="eyebrow">WORKER CONSOLE <span className="live-dot" /> DEMO MODE</div><h1>Good morning, Ramesh</h1><p>Fair work, clear requests, and no commission on what you earn.</p></div><div className={`availability-toggle ${available ? 'on' : ''}`} onClick={() => { setAvailable(!available); showToast(!available ? 'You are now available for nearby jobs' : 'You are now marked unavailable'); }} role="switch" aria-checked={available} tabIndex={0}><span /><div><strong>{available ? 'Available for jobs' : 'Unavailable'}</strong><small>{available ? 'Receiving nearby alerts' : 'Alerts are paused'}</small></div></div></section><div className="worker-stats"><StatCard label="This month" value="₹18,640" detail="+12% vs last month" icon={<Banknote size={18} />} tone="teal" /><StatCard label="Jobs completed" value="24" detail="4.9 average rating" icon={<CheckCircle2 size={18} />} tone="orange" /><StatCard label="Your response" value="94%" detail="Top 10% in Kurnool" icon={<Activity size={18} />} tone="purple" /></div><div className="worker-console-grid"><div className="job-alert-panel card"><div className="panel-heading"><div><span className="eyebrow">NEARBY JOB ALERT <span className="live-dot" /></span><h2>New request near you</h2></div><span className="status-pill high"><span /> High priority</span></div><div className="alert-job"><div className="job-category-large"><div className="category-icon teal"><Droplets size={22} /></div><div><h3>Kitchen tap is leaking continuously</h3><p>Plumbing · Customer speaks Telugu · 1.2 km away</p></div></div><div className="voice-preview"><Volume2 size={18} /><span>Voice-readable summary</span><button onClick={() => showToast('Playing the translated job summary')}>Play summary</button></div><div className="job-detail-grid"><div><span>Suggested visit band</span><strong>₹250 – ₹400</strong></div><div><span>Customer locality</span><strong>Near Nandyal Road</strong></div><div><span>Preferred time</span><strong>Today, before 6 PM</strong></div></div><div className="worker-quote"><div><label htmlFor="quote">Your visit quote</label><p>Be transparent. The customer approves before work begins.</p></div><div className="quote-input"><span>₹</span><input id="quote" value={quote} onChange={(e) => setQuote(e.target.value)} inputMode="numeric" /><span>visit</span></div></div><div className="alert-actions">{accepted ? <div className="accepted-state"><CheckCircle2 size={19} /><div><strong>Job accepted</strong><span>Arrival code and private address unlock after customer approval.</span></div></div> : <><button className="ghost-button" onClick={() => showToast('Job skipped. You will not be penalized in the demo.')}>Not for me</button><button className="primary-button" onClick={() => { setAccepted(true); showToast('Job accepted — customer will be notified'); }}>Accept this job <ArrowRight size={17} /></button></>}</div></div></div><aside className="worker-side"><div className="no-fee-card card"><div className="no-fee-icon"><CircleDollarSign size={22} /></div><span className="section-label">YOUR MONEY</span><h3>₹0 worker commission</h3><p>You keep the full amount you quote. No listing fees, no surprise deductions.</p><button className="text-button" onClick={() => showToast('Transparent pilot pricing opened')}>How payments work <ArrowRight size={15} /></button></div><div className="worker-support card"><div className="support-top"><Headphones size={19} /><span className="section-label">WORKER SUPPORT</span></div><strong>Need a hand?</strong><p>Talk to Setu support about a job, customer or safety concern.</p><button className="secondary-button" onClick={() => showToast('Support callback requested')}>Request a callback</button></div></aside></div></>;
+  return <><section className="page-heading"><div><div className="eyebrow">WORKER CONSOLE <span className="live-dot" /> LOCAL PREVIEW</div><h1>Good morning, Ramesh</h1><p>Fair work, clear requests, and no commission on what you earn.</p></div><div className={`availability-toggle ${available ? 'on' : ''}`} onClick={() => { setAvailable(!available); showToast(!available ? 'You are now available for nearby jobs' : 'You are now marked unavailable'); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setAvailable(!available); } }} role="switch" aria-checked={available} tabIndex={0}><span /><div><strong>{available ? 'Available for jobs' : 'Unavailable'}</strong><small>{available ? 'Receiving nearby alerts' : 'Alerts are paused'}</small></div></div></section><div className="worker-stats"><StatCard label="This month" value="₹18,640" detail="+12% vs last month" icon={<Banknote size={18} />} tone="teal" /><StatCard label="Jobs completed" value="24" detail="4.9 average rating" icon={<CheckCircle2 size={18} />} tone="orange" /><StatCard label="Your response" value="94%" detail="Top 10% in Kurnool" icon={<Activity size={18} />} tone="purple" /></div><div className="worker-console-grid"><div className="job-alert-panel card"><div className="panel-heading"><div><span className="eyebrow">NEARBY JOB ALERT <span className="live-dot" /></span><h2>New request near you</h2></div><span className="status-pill high"><span /> High priority</span></div><div className="alert-job"><div className="job-category-large"><div className="category-icon teal"><Droplets size={22} /></div><div><h3>Kitchen tap is leaking continuously</h3><p>Plumbing · Customer speaks Telugu · 1.2 km away</p></div></div><div className="voice-preview"><Volume2 size={18} /><span>Voice-readable summary</span><button onClick={() => { speakText('New plumbing request. Kitchen tap is leaking continuously. Customer speaks Telugu.', 'EN'); showToast('Browser text-to-speech requested.'); }}>Play summary</button></div><div className="job-detail-grid"><div><span>Suggested visit band</span><strong>₹250 – ₹400</strong></div><div><span>Customer locality</span><strong>Near Nandyal Road</strong></div><div><span>Preferred time</span><strong>Today, before 6 PM</strong></div></div><div className="worker-quote"><div><label htmlFor="quote">Your visit quote</label><p>Be transparent. The customer approves before work begins.</p></div><div className="quote-input"><span>₹</span><input id="quote" value={quote} onChange={(e) => setQuote(e.target.value)} inputMode="numeric" /><span>visit</span></div></div><div className="alert-actions">{accepted ? <div className="accepted-state"><CheckCircle2 size={19} /><div><strong>Job accepted</strong><span>Arrival code and private address unlock after customer approval.</span></div></div> : <><button className="ghost-button" onClick={() => showToast('Job skipped. You will not be penalized in the local preview.')}>Not for me</button><button className="primary-button" onClick={acceptWorkerJob}>Accept this job <ArrowRight size={17} /></button></>}</div></div></div><aside className="worker-side"><div className="no-fee-card card"><div className="no-fee-icon"><CircleDollarSign size={22} /></div><span className="section-label">YOUR MONEY</span><h3>₹0 worker commission</h3><p>You keep the full amount you quote. No listing fees, no surprise deductions.</p><button className="text-button" onClick={() => showToast('Transparent pilot pricing opened')}>How payments work <ArrowRight size={15} /></button></div><div className="worker-support card"><div className="support-top"><Headphones size={19} /><span className="section-label">WORKER SUPPORT</span></div><strong>Need a hand?</strong><p>Talk to Setu support about a job, customer or safety concern.</p><button className="secondary-button" onClick={() => showToast('Support callback requested')}>Request a callback</button></div></aside></div></>;
 }
 
 function StatCard({ label, value, detail, icon, tone }: { label: string; value: string; detail: string; icon: ReactNode; tone: string }) {
@@ -324,8 +418,8 @@ function WorkerEarnings() {
   return <><section className="page-heading"><div><div className="eyebrow">WORKER CONSOLE</div><h1>Your earnings</h1><p>Keep the full value of the work you do. This is a transparent pilot view.</p></div><button className="secondary-button"><Banknote size={17} /> Direct UPI pilot</button></section><div className="earnings-hero card"><div><span className="section-label">MAY 2026 · SO FAR</span><h2>₹18,640</h2><p>24 completed jobs · 4.9 average rating</p></div><div className="earnings-chart"><span style={{ height: '34%' }} /><span style={{ height: '48%' }} /><span style={{ height: '42%' }} /><span style={{ height: '66%' }} /><span style={{ height: '58%' }} /><span style={{ height: '82%' }} /><span style={{ height: '73%' }} /></div></div><div className="section-heading compact"><div><span className="eyebrow">RECENT PAYOUTS</span><h2>Completed work</h2></div></div><div className="payout-list card">{[['Tap replacement', '24 May 2026', '₹850'], ['Switchboard repair', '21 May 2026', '₹1,200'], ['Bathroom leak', '18 May 2026', '₹650']].map(([title, date, amount]) => <div className="payout-row" key={title}><div className="category-icon teal"><Check size={16} /></div><div><strong>{title}</strong><p>{date} · Direct UPI pilot</p></div><strong>{amount}</strong><CheckCircle2 size={18} /></div>)}</div></>;
 }
 
-function AdminView({ activeView, showToast }: { activeView: View; showToast: (message: string) => void }) {
-  if (activeView === 'verification') return <AdminVerification showToast={showToast} />;
+function AdminView({ activeView, showToast, reviewWorker }: { activeView: View; showToast: (message: string) => void; reviewWorker: (id: string) => void }) {
+  if (activeView === 'verification') return <AdminVerification showToast={showToast} reviewWorker={reviewWorker} />;
   return <><section className="page-heading"><div><div className="eyebrow">OPERATIONS CONTROL ROOM <span className="live-dot" /> SANDBOX</div><h1>Good morning, Anitha</h1><p>Keep the local network safe, responsive and accountable.</p></div><button className="secondary-button" onClick={() => showToast('Audit log export is available in the production admin portal')}><FileCheck2 size={17} /> Export audit log</button></section><div className="admin-metrics"><StatCard label="Active requests" value="18" detail="+4 in the last hour" icon={<Radio size={18} />} tone="teal" /><StatCard label="Workers online" value="42" detail="8 awaiting verification" icon={<UsersRound size={18} />} tone="orange" /><StatCard label="Avg. first response" value="3m 12s" detail="Within pilot target" icon={<Clock3 size={18} />} tone="purple" /><StatCard label="Safety escalations" value="2" detail="Both reviewed today" icon={<Shield size={18} />} tone="red" /></div><div className="admin-grid"><div className="monitor-card card"><div className="panel-heading"><div><span className="eyebrow">LIVE MONITORING</span><h2>Today’s network</h2></div><button className="icon-button"><MoreHorizontal size={18} /></button></div><div className="monitor-list"><MonitorRow status="searching" title="Kitchen tap is leaking continuously" meta="Plumbing · 4 workers alerted · 2m ago" /> <MonitorRow status="active" title="Power point sparking near counter" meta="Electrical · Safety review required · 8m ago" safety /> <MonitorRow status="complete" title="Washing machine not draining" meta="Appliance · Completed by Imran Shaik · 22m ago" /></div><button className="full-link" onClick={() => showToast('Live jobs view opened')}><span>Open full job monitor</span><ArrowRight size={16} /></button></div><div className="admin-side"><div className="queue-card card"><div className="panel-heading"><div><span className="eyebrow">NEEDS ATTENTION</span><h2>Verification queue</h2></div><span className="count-badge">6</span></div><div className="queue-mini"><div className="avatar avatar-coral">MK</div><div><strong>Mahesh Kumar</strong><p>Electrician · 2 docs</p></div><button onClick={() => showToast('Mahesh Kumar opened for review')}><ChevronRight size={17} /></button></div><div className="queue-mini"><div className="avatar avatar-purple">PN</div><div><strong>Priya Naidu</strong><p>Plumber · selfie pending</p></div><button onClick={() => showToast('Priya Naidu opened for review')}><ChevronRight size={17} /></button></div><button className="full-link" onClick={() => showToast('Verification queue opened')}><span>Review queue</span><ArrowRight size={16} /></button></div><div className="adapter-card card"><div className="adapter-head"><div className="adapter-icon"><Radio size={18} /></div><div><span className="section-label">ADAPTER STATUS</span><h3>Notifications</h3></div><span className="status-pill sandbox"><span /> Sandbox</span></div><p>SMS and IVR are mocked in this demo. Provider credentials and DLT approvals are required before pilot launch.</p><div className="adapter-row"><span>Retry queue</span><strong>0 pending</strong></div><div className="adapter-row"><span>Last delivery</span><strong>2 min ago</strong></div></div></div></div></>;
 }
 
@@ -333,8 +427,8 @@ function MonitorRow({ status, title, meta, safety }: { status: 'searching' | 'ac
   return <div className="monitor-row"><div className={`monitor-status ${status}`}><span /></div><div><strong>{title}</strong><p>{meta}</p></div>{safety && <span className="safety-tag"><AlertTriangle size={13} /> safety</span>}<ChevronRight size={17} /></div>;
 }
 
-function AdminVerification({ showToast }: { showToast: (message: string) => void }) {
-  return <><section className="page-heading"><div><div className="eyebrow">OPERATIONS CONTROL ROOM</div><h1>Verification queue</h1><p>Review documents and in-person checks before a worker becomes visible as verified.</p></div><button className="secondary-button" onClick={() => showToast('Verification policy opened')}><ShieldCheck size={17} /> Verification policy</button></section><div className="verification-banner"><div className="verification-banner-icon"><LockKeyhole size={21} /></div><div><strong>Identity status is admin-controlled</strong><p>Workers cannot change their verification status from the app. Every review action is written to the audit log.</p></div><span className="status-pill secure"><Check size={13} /> RLS ready</span></div><div className="verification-table card"><div className="table-head"><span>WORKER</span><span>TRADE</span><span>SUBMITTED</span><span>STATUS</span><span>ACTION</span></div>{[['Mahesh Kumar', 'Electrician', '26 May 2026', 'Documents review', 'MK', 'coral'], ['Priya Naidu', 'Plumber', '25 May 2026', 'Selfie pending', 'PN', 'purple'], ['Lakshmi Devi', 'Carpenter', '24 May 2026', 'In-person check', 'LD', 'teal'], ['Yusuf Khan', 'Appliance repair', '23 May 2026', 'Documents review', 'YK', 'navy']].map(([name, trade, date, status, initials, tone]) => <div className="table-row" key={name}><div className="table-worker"><div className={`avatar avatar-${tone}`}>{initials}</div><strong>{name}</strong></div><span>{trade}</span><span>{date}</span><span><span className="status-pill review"><span /> {status}</span></span><button className="table-action" onClick={() => showToast(`${name} opened for admin review`)}>Review <ChevronRight size={14} /></button></div>)}</div></>;
+function AdminVerification({ showToast, reviewWorker }: { showToast: (message: string) => void; reviewWorker: (id: string) => void }) {
+  return <><section className="page-heading"><div><div className="eyebrow">OPERATIONS CONTROL ROOM</div><h1>Verification queue</h1><p>Review documents and in-person checks before a worker becomes visible as verified.</p></div><button className="secondary-button" onClick={() => showToast('Verification policy opened')}><ShieldCheck size={17} /> Verification policy</button></section><div className="verification-banner"><div className="verification-banner-icon"><LockKeyhole size={21} /></div><div><strong>Identity status is admin-controlled</strong><p>Workers cannot change their verification status from the app. Every review action is written to the audit log.</p></div><span className="status-pill secure"><Check size={13} /> RLS ready</span></div><div className="verification-table card"><div className="table-head"><span>WORKER</span><span>TRADE</span><span>SUBMITTED</span><span>STATUS</span><span>ACTION</span></div>{[['Mahesh Kumar', 'Electrician', '26 May 2026', 'Documents review', 'MK', 'coral'], ['Priya Naidu', 'Plumber', '25 May 2026', 'Selfie pending', 'PN', 'purple'], ['Lakshmi Devi', 'Carpenter', '24 May 2026', 'In-person check', 'LD', 'teal'], ['Yusuf Khan', 'Appliance repair', '23 May 2026', 'Documents review', 'YK', 'navy']].map(([name, trade, date, status, initials, tone]) => <div className="table-row" key={name}><div className="table-worker"><div className={`avatar avatar-${tone}`}>{initials}</div><strong>{name}</strong></div><span>{trade}</span><span>{date}</span><span><span className="status-pill review"><span /> {status}</span></span><button className="table-action" onClick={() => { reviewWorker(name); showToast(`${name} opened for admin review`); }}>Review <ChevronRight size={14} /></button></div>)}</div></>;
 }
 
 export default App;

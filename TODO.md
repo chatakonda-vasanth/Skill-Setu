@@ -1,10 +1,12 @@
 # Skill Setu delivery checklist
 
-- [x] Customer can switch language, see a trustworthy home dashboard, choose a trade, create a job with voice-first and typed fallback, review extracted details, and publish only after confirmation.
-- [x] Safety intelligence clearly flags gas leaks, fire, shocks, live wires and structural hazards; dangerous jobs show emergency guidance and do not appear as ordinary matching results.
-- [x] Customer can see active request status, worker verification cues, transparent visit/quote language, job history, and direct-payment pilot messaging without false payment claims.
-- [x] Worker can complete the 18+ onboarding gate, toggle availability, view voice-readable job cards, accept/reject jobs, submit a quote, and see no-commission messaging.
-- [x] Admin can review verification items, monitor live jobs, inspect notification adapter state, see pilot metrics, and understand which capabilities are demo-only versus provider-dependent.
-- [x] Responsive UI works from mobile to desktop, with large touch targets, visible focus, reduced-motion support, language switching, light/dark theme, and no icon-only critical actions.
-- [x] Runtime serves `/manus-routes.json`; project has README, `.env.example`, project metadata, PWA manifest, service worker, and a reproducible local build command.
-- [ ] Production integration remains open: backend persistence, real OTP, Sarvam speech, SMS/IVR, Razorpay and RLS require configured provider credentials, server adapters and end-to-end tests. The current UI uses deterministic demo state and does not claim these dependencies are live.
+- [x] Customer can switch language, choose a trade, enter an issue through browser speech or typed fallback, review deterministic local classification, validate an optional photo filename, and publish only after confirmation.
+- [x] Safety rules flag gas, fire, electrical and structural hazards; dangerous jobs open safety guidance and cannot enter ordinary matching.
+- [x] Customer request state, worker availability, quote acceptance, cancellation and admin review survive refresh through privacy-conscious versioned local storage.
+- [x] Worker has keyboard-operable availability, a voice-readable job summary, bounded quote validation and an acceptance path with truthful local/backend messaging.
+- [x] Admin has verification queue, monitoring surface, live-jobs navigation and local review state; role switching remains a demo view switch, not authentication.
+- [x] Responsive UI, focus styles, reduced-motion support, language switching, light/dark theme, accessible labels and mobile navigation are retained.
+- [x] Runtime serves `/manus-routes.json`; project has README, `.env.example`, metadata, PWA manifest, service worker, CSP strategy, Dockerfile and reproducible build/smoke commands.
+- [x] Automated checks cover domain rules, safety detection, validation, quote parsing, local persistence, component rendering, accessible names, TypeScript, ESLint, build, preview assets and dependency audit.
+- [x] Supabase migration draft includes profiles, workers, jobs, assignments, quotes, status history, audit logs, protection triggers and RLS policies; it has not been applied or integration-tested here.
+- [ ] Production integration remains open: real authentication and OTP, server-side persistence, migration execution, authenticated/RLS integration tests, PostGIS matching, realtime status, worker verification/storage, Sarvam speech/vision, SMS/IVR, Razorpay, notifications, rate limiting, abuse controls and production admin authorization require server adapters, secrets and end-to-end tests.
