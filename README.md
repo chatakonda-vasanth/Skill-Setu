@@ -30,10 +30,11 @@ pnpm audit
 - Customer cancellation, worker availability, quote acceptance and admin review update local state. The UI calls out when a backend is required for real notifications or shared state.
 - Unit/component tests, accessibility smoke tests, ESLint, TypeScript, production build, preview smoke checks and `pnpm audit` are configured.
 - A reviewed Supabase migration exists at `supabase/migrations/001_skillsetu_core.sql` with profiles, workers, jobs, assignments, quotes, status history, audit logs, triggers and RLS policies.
+- Phase 2 adds `src/lib/backend.ts`: Supabase phone OTP, session/profile lookup, customer job CRUD, quote/cancel/accept RPC calls and per-job realtime subscriptions. These paths activate only when Supabase URL and anon key are configured and a real session exists; they never use a service-role key.
 
 ## Simulated, incomplete or credential-dependent
 
-The following are not live and must not be inferred from the UI: Supabase Auth/session handling, OTP, applying or exercising the migration against a real project, server-side job matching/PostGIS, realtime updates, durable profiles/jobs/statuses, worker identity/document verification, Sarvam transcription, photo/vision classification, SMS/IVR, Razorpay, payment settlement, support handoff, rate limiting, abuse monitoring and production admin authorization.
+The following remain unverified or incomplete and must not be inferred from the UI: applying or exercising the migrations against a real project, server-side PostGIS matching, worker identity/document verification, Sarvam transcription, photo/vision classification, SMS/IVR, Razorpay, payment settlement, support handoff, rate limiting and abuse monitoring. When Supabase is configured, authentication is no longer bypassed: the UI requires a Supabase phone OTP session, hides the demo role switch and uses RLS-backed operations. Without configuration, the application remains explicitly local.
 
 `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are optional browser-safe configuration values for the adapter status indicator. Supplying them does not create tables, authenticate users or make the UI production-ready. Provider secrets such as Sarvam, SMS and Razorpay keys must never be placed in Vite client variables; they require server-side adapters and secret storage.
 
@@ -41,6 +42,6 @@ The following are not live and must not be inferred from the UI: Supabase Auth/s
 
 The Dockerfile installs from the lockfile, builds the app and serves Vite preview on `PORT` (default `3000`). The static build output is `dist`. The public service worker caches only same-origin shell assets and excludes `/api/`, Supabase and other future private responses. The HTML shell contains a conservative CSP; production hosting should additionally send HTTP security headers (HSTS, `frame-ancestors`, `X-Content-Type-Options`, `Referrer-Policy` and appropriate cache controls) at the edge/container.
 
-The migration has not been applied to a live Supabase project in this environment. Review it, apply it through the Supabase CLI to a non-production project, and run authenticated/RLS integration tests before any pilot deployment.
+Apply `supabase/migrations/001_skillsetu_core.sql` followed by `002_phase2_security.sql` through the Supabase CLI to a non-production project. The second migration blocks self-assigned worker/admin roles, enforces job state transitions, records status history and exposes atomic quote/accept/cancel RPCs. Run authenticated/RLS integration tests with independent customer, worker and admin users before any pilot deployment. OTP delivery must be enabled and rate-limited in the Supabase Auth project.
 
 Never use demo UI state as evidence that a payment succeeded, a worker identity was verified, a notification was delivered or a customer was authenticated.

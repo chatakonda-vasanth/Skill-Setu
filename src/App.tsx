@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import {
   Activity,
   AlertTriangle,
@@ -50,6 +51,8 @@ import type { Language, PersistedState, ServiceJob } from './lib/domain';
 import { loadState, saveState } from './lib/persistence';
 import { browserSpeechRecognitionAvailable, speakText, startBrowserSpeechRecognition } from './lib/speech';
 import { backendStatus, supabaseConfigured } from './lib/supabase';
+import { acceptJob, cancelJob, createJob, getCurrentProfile, getSession, onAuthStateChange, signInWithOtp, signOut, subscribeToJob, submitQuote, verifyOtp } from './lib/backend';
+import type { Profile } from './lib/backend';
 
 type Role = 'customer' | 'worker' | 'admin';
 type View = 'overview' | 'requests' | 'safety' | 'verification' | 'jobs' | 'earnings';
@@ -128,6 +131,9 @@ const initialJob: ServiceJob = {
 };
 
 function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [authReady, setAuthReady] = useState(!supabaseConfigured);
   const [storedState] = useState<PersistedState>(() => loadState());
   const [role, setRole] = useState<Role>('customer');
   const [language, setLanguage] = useState<Language>(() => storedState.language);
@@ -151,6 +157,26 @@ function App() {
   const t = copy[language];
 
   useEffect(() => {
+    if (!supabaseConfigured) return undefined;
+    let mounted = true;
+    void getSession().then(async (result) => {
+      if (!mounted) return;
+      if (result.data) {
+        setSession(result.data);
+        const profileResult = await getCurrentProfile();
+        if (mounted && profileResult.data) { setProfile(profileResult.data); setRole(profileResult.data.role); }
+      }
+      if (mounted) setAuthReady(true);
+    });
+    const listener = onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (!nextSession) { setProfile(null); setAuthReady(true); return; }
+      void getCurrentProfile().then((result) => { if (mounted && result.data) { setProfile(result.data); setRole(result.data.role); } });
+    });
+    return () => { mounted = false; listener.unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
     saveState({
       version: 1,
       language,
@@ -166,6 +192,12 @@ function App() {
       reviewedWorkerIds,
     });
   }, [language, isDark, selectedCategory, typedIssue, hasTranscript, job, isPublished, available, accepted, quote, reviewedWorkerIds, storedState.notificationCount]);
+
+  useEffect(() => {
+    if (!supabaseConfigured || !isPublished || job.id.startsWith('job_')) return undefined;
+    const subscription = subscribeToJob(job.id, (remoteJob) => setJob(remoteJob));
+    return () => subscription.unsubscribe();
+  }, [isPublished, job.id]);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -229,7 +261,7 @@ function App() {
     setHasTranscript(false);
   };
 
-  const publishRequest = () => {
+  const publishRequest = async () => {
     const errors = validateJobDraft({ issue: job.issue, trade: job.trade, photoName });
     if (errors.length > 0) { showToast(errors[0]); return; }
     if (job.safetyFlag) {
@@ -238,22 +270,38 @@ function App() {
       showToast('This request is safety-escalated and cannot be sent as an ordinary booking.');
       return;
     }
+    if (supabaseConfigured) {
+      const remote = await createJob({ trade: job.trade, issue: job.issue, urgency: job.urgency, language, safetyFlag: false, safetyReasons: [], locality: job.locality });
+      if (remote.error) { showToast(`Cloud save failed: ${remote.error.message}`); return; }
+      setJob(remote.data);
+    } else {
+      setJob((current: ServiceJob) => ({ ...current, status: 'searching' }));
+    }
     setIsPublished(true);
-    setJob((current: ServiceJob) => ({ ...current, status: 'searching' }));
     setActiveView('requests');
     showToast('Request saved on this device. A configured backend is required to alert real workers.');
   };
 
-  const cancelRequest = () => {
+  const cancelRequest = async () => {
+    if (supabaseConfigured && !job.id.startsWith('job_')) {
+      const remote = await cancelJob(job.id);
+      if (remote.error) { showToast(`Cloud cancellation failed: ${remote.error.message}`); return; }
+    }
     setJob((current: ServiceJob) => ({ ...current, status: 'cancelled' }));
     setIsPublished(false);
     showToast('Request cancelled on this device.');
   };
 
-  const acceptWorkerJob = () => {
+  const acceptWorkerJob = async () => {
     if (job.safetyFlag || job.status !== 'searching') { showToast('Only an ordinary searching request can be accepted.'); return; }
     const parsedQuote = parseQuote(quote);
     if (parsedQuote === null) { showToast('Enter a valid visit quote between ₹0 and ₹100,000.'); return; }
+    if (supabaseConfigured && isPublished && !job.id.startsWith('job_')) {
+      const submitted = await submitQuote(job.id, parsedQuote);
+      if (submitted.error || !submitted.data) { showToast(`Cloud quote failed: ${submitted.error?.message ?? 'No quote was returned.'}`); return; }
+      const acceptedRemote = await acceptJob(job.id, submitted.data.id);
+      if (acceptedRemote.error) { showToast(`Cloud acceptance failed: ${acceptedRemote.error.message}`); return; }
+    }
     setQuote(String(parsedQuote));
     setAccepted(true);
     setJob((current: ServiceJob) => ({ ...current, status: 'accepted' }));
@@ -275,6 +323,9 @@ function App() {
     showToast('Review marked locally. Admin-authenticated persistence requires Supabase.');
   };
 
+  if (supabaseConfigured && !authReady) return <AuthGate loading />;
+  if (supabaseConfigured && !session) return <AuthGate />;
+
   return (
     <div className={`app ${isDark ? 'dark' : ''}`}>
       <aside className="sidebar">
@@ -284,11 +335,11 @@ function App() {
         </div>
 
         <div className="mode-label">VIEW AS</div>
-        <div className="role-switcher" aria-label="Choose application view">
+        {supabaseConfigured ? <div className="role-switcher authenticated-role" aria-label="Authenticated role"><span><ShieldCheck size={16} /> {profile?.role ?? 'customer'} account</span><button onClick={() => void signOut()} aria-label="Sign out">Sign out</button></div> : <div className="role-switcher" aria-label="Choose application view">
           <button className={role === 'customer' ? 'active' : ''} onClick={() => changeRole('customer')}><Home size={16} /> Customer</button>
           <button className={role === 'worker' ? 'active' : ''} onClick={() => changeRole('worker')}><BriefcaseBusiness size={16} /> Worker</button>
           <button className={role === 'admin' ? 'active' : ''} onClick={() => changeRole('admin')}><ShieldCheck size={16} /> Admin</button>
-        </div>
+        </div>}
 
         <nav className="sidebar-nav" aria-label="Main navigation">
           {role === 'customer' && <>
@@ -346,6 +397,34 @@ function App() {
       {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button onClick={() => setToast('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
     </div>
   );
+}
+
+function AuthGate({ loading = false }: { loading?: boolean }) {
+  const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState('');
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const requestOtp = async () => {
+    setBusy(true);
+    const result = await signInWithOtp(phone);
+    setBusy(false);
+    if (result.error) { setMessage(result.error.message); return; }
+    setSent(true);
+    setMessage('OTP sent by the configured Supabase provider.');
+  };
+
+  const confirmOtp = async () => {
+    setBusy(true);
+    const result = await verifyOtp(phone, otp);
+    setBusy(false);
+    if (result.error) { setMessage(result.error.message); return; }
+    setMessage('Signed in. Loading your protected workspace…');
+  };
+
+  if (loading) return <div className="auth-gate"><div className="auth-card card"><span className="eyebrow">SECURE SIGN-IN</span><h1>Loading your session</h1><p>Checking the configured Supabase session.</p></div></div>;
+  return <div className="auth-gate"><div className="auth-card card"><div className="brand-lockup"><div className="brand-mark" aria-hidden="true"><span /><span /><span /></div><strong>skill setu</strong></div><span className="eyebrow">SECURE SIGN-IN</span><h1>Use your phone to continue</h1><p>This workspace is protected by Supabase Auth. No demo role switch is available while the backend is configured.</p><label htmlFor="auth-phone">Phone number</label><input id="auth-phone" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+919876543210" inputMode="tel" autoComplete="tel" />{sent && <><label htmlFor="auth-otp">Six-digit OTP</label><input id="auth-otp" value={otp} onChange={(event) => setOtp(event.target.value)} placeholder="123456" inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></>}<button className="primary-button" disabled={busy} onClick={() => void (sent ? confirmOtp() : requestOtp())}>{busy ? 'Please wait…' : sent ? 'Verify OTP' : 'Send OTP'}</button>{message && <p className="auth-message" role="status">{message}</p>}<small>OTP delivery, rate limits and phone provider configuration are managed by the Supabase project.</small></div></div>;
 }
 
 function NavItem({ icon, label, active, onClick, badge }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void; badge?: string }) {

@@ -67,4 +67,12 @@ Readiness is **prototype/container-ready, not pilot-ready**. Before deployment t
 
 ## Files added or materially changed
 
-The implementation adds domain, persistence, speech and optional Supabase adapters under `src/lib/`; a Supabase migration under `supabase/migrations/`; Vitest tests/configuration; ESLint configuration; a preview smoke script; a tightened service worker; CSP metadata; and updated README/TODO/plan documentation. The existing visual implementation remains in place.
+The implementation adds domain, persistence, speech and Supabase adapters under `src/lib/`; two migrations under `supabase/migrations/`; Vitest tests/configuration; ESLint configuration; a preview smoke script; a tightened service worker; CSP metadata; and updated README/TODO/plan documentation. The existing visual implementation remains in place.
+
+## Phase 2 backend-foundation update
+
+On branch `phase-2/backend-foundation`, `src/lib/backend.ts` uses the official Supabase browser client for phone OTP request/verification, session persistence, profile lookup, customer job creation/listing, worker-eligible job listing, quote submission, cancellation, acceptance and per-job Postgres realtime updates. The App shell gates configured deployments behind an OTP session and removes the unauthenticated role switch. Cloud failures are surfaced rather than silently presented as successful local operations; unconfigured development continues to use the explicit local adapter.
+
+`supabase/migrations/002_phase2_security.sql` supplements the original draft by restricting self-created profiles to the customer role, preventing unapproved worker-profile insertion, enforcing a finite job status state machine, recording status changes, and exposing security-definer `cancel_job`, `submit_job_quote` and `accept_job` operations with verification, ownership and race checks. Direct worker job updates are removed in favor of those atomic functions.
+
+This remains a backend foundation, not proof of a live production integration. The migrations have not been applied in this environment, no independent Supabase users were available for RLS tests, and PostGIS matching, private document storage, worker verification, provider speech/vision, notifications, payments, rate limiting and abuse monitoring remain open.
