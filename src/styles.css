@@ -126,6 +126,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(11, 111, 102
 .voice-hint { display: flex; align-items: center; gap: 9px; color: var(--muted-deep); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px; font-size: 11px; }
 .voice-hint svg { color: var(--teal); flex: 0 0 auto; }
 .hint-lang { margin-left: auto; color: var(--teal); font-weight: 700; font-size: 10px; }
+.voice-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted-deep); background: var(--surface-soft); font-size: 11px; }
+.voice-state.listening { color: var(--teal); background: var(--teal-soft); border-color: rgba(11,111,102,.16); }
+.voice-state.error, .voice-state.offline { color: var(--coral-dark); background: var(--coral-soft); border-color: rgba(232,132,92,.2); }
 .transcript-block { margin-top: 16px; padding: 13px 15px; background: var(--teal-soft); border-radius: 9px; border: 1px solid rgba(11,111,102,.13); }
 .transcript-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--teal); font-size: 10px; font-weight: 800; letter-spacing: .08em; }
 .transcript-head > div { display: flex; align-items: center; gap: 5px; }

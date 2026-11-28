@@ -140,6 +140,8 @@ function App() {
   const [isDark, setIsDark] = useState(() => storedState.isDark);
   const [activeView, setActiveView] = useState<View>('overview');
   const [isRecording, setIsRecording] = useState(false);
+  const [voiceState, setVoiceState] = useState<'idle' | 'listening' | 'error' | 'offline'>('idle');
+  const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
   const [hasTranscript, setHasTranscript] = useState(() => Boolean(storedState.transcript));
   const [selectedCategory, setSelectedCategory] = useState(() => storedState.selectedCategory);
   const [job, setJob] = useState<ServiceJob>(() => storedState.activeJob ?? initialJob);
@@ -194,6 +196,14 @@ function App() {
   }, [language, isDark, selectedCategory, typedIssue, hasTranscript, job, isPublished, available, accepted, quote, reviewedWorkerIds, storedState.notificationCount]);
 
   useEffect(() => {
+    const handleOnline = () => { setIsOnline(true); setVoiceState('idle'); };
+    const handleOffline = () => { setIsOnline(false); setVoiceState('offline'); setIsRecording(false); };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => { window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); };
+  }, []);
+
+  useEffect(() => {
     if (!supabaseConfigured || !isPublished || job.id.startsWith('job_')) return undefined;
     const subscription = subscribeToJob(job.id, (remoteJob) => setJob(remoteJob));
     return () => subscription.unsubscribe();
@@ -240,18 +250,26 @@ function App() {
     }
     if (!browserSpeechRecognitionAvailable()) {
       setShowTypedFallback(true);
+      setVoiceState('error');
       showToast('Browser speech recognition is unavailable. Type the issue instead.');
       return;
     }
+    if (!isOnline) {
+      setShowTypedFallback(true);
+      setVoiceState('offline');
+      showToast('You are offline. Type the issue instead, or try voice again when connected.');
+      return;
+    }
     setIsRecording(true);
+    setVoiceState('listening');
     showToast('Listening with your browser microphone…');
     speechRef.current = startBrowserSpeechRecognition({
       language,
-      onResult: (text) => applyDescription(text, 'speech'),
-      onError: (message) => { setIsRecording(false); setShowTypedFallback(true); showToast(message); },
-      onEnd: () => setIsRecording(false),
+      onResult: (text) => { setVoiceState('idle'); applyDescription(text, 'speech'); },
+      onError: (message) => { setIsRecording(false); setVoiceState('error'); setShowTypedFallback(true); showToast(message); },
+      onEnd: () => { setIsRecording(false); setVoiceState((current) => current === 'listening' ? 'idle' : current); },
     });
-    if (!speechRef.current) setIsRecording(false);
+    if (!speechRef.current) { setIsRecording(false); setVoiceState('error'); }
   };
 
   const chooseCategory = (category: string) => {
@@ -382,7 +400,7 @@ function App() {
         </header>
 
         <div className="content-wrap">
-          {role === 'customer' && <CustomerView {...{ activeView, t, hasTranscript, isRecording, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, cancelRequest, resetDraft }} />}
+          {role === 'customer' && <CustomerView {...{ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, cancelRequest, resetDraft }} />}
           {role === 'worker' && <WorkerView {...{ activeView, available, setAvailable, accepted, quote, setQuote, acceptWorkerJob, showToast }} />}
           {role === 'admin' && <AdminView {...{ activeView, showToast, reviewWorker }} />}
         </div>
@@ -431,7 +449,7 @@ function NavItem({ icon, label, active, onClick, badge }: { icon: ReactNode; lab
   return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{badge && <em>{badge}</em>}</button>;
 }
 
-function CustomerView({ activeView, t, hasTranscript, isRecording, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, cancelRequest, resetDraft }: any) {
+function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, cancelRequest, resetDraft }: any) {
   if (activeView === 'safety') return <CustomerSafety onBack={() => resetDraft()} />;
   if (activeView === 'requests') return <CustomerRequests isPublished={isPublished} job={job} onNew={resetDraft} onCancel={cancelRequest} />;
   return <>
@@ -450,6 +468,7 @@ function CustomerView({ activeView, t, hasTranscript, isRecording, selectedCateg
           </button>
         </div>
         <div className="voice-hint"><Volume2 size={16} /><span>Try saying “Kitchen tap is leaking continuously”</span><span className="hint-lang">తెలుగు · हिंदी</span></div>
+        {voiceState !== 'idle' && <div className={`voice-state ${voiceState}`} role="status"><span>{voiceState === 'listening' ? 'Listening… keep speaking naturally.' : voiceState === 'offline' ? 'Offline: voice provider unavailable. Your typed draft still works.' : 'Voice unavailable right now. Your typed draft still works.'}</span>{voiceState !== 'listening' && <button className="ghost-button" onClick={startVoiceCapture}>Try again</button>}</div>}
         {(showTypedFallback || hasTranscript) && <div className="transcript-block"><div className="transcript-head"><div><span className="status-dot green" /> {hasTranscript ? 'DESCRIPTION READY' : 'TYPE YOUR ISSUE'} <span className="confidence">Local rules only</span></div><button onClick={() => setShowTypedFallback(!showTypedFallback)}><MessageSquare size={14} /> {showTypedFallback ? 'Hide' : 'Edit words'}</button></div><textarea aria-label="Issue description" value={typedIssue} onChange={(e) => setTypedIssue(e.target.value)} onBlur={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')} placeholder="Example: Kitchen tap is leaking continuously" rows={3} /><button className="ghost-button" onClick={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')}>Structure description</button></div>}
         <div className="photo-input"><label htmlFor="issue-photo">Optional issue photo</label><input id="issue-photo" type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { setPhotoError('Photo must be 5 MB or smaller.'); setPhotoName(''); return; } setPhotoError(''); setPhotoName(file.name); setJob((current: ServiceJob) => ({ ...current, photoName: file.name })); }} /><small>{photoName ? `Selected locally: ${photoName}` : 'Photo classification is not connected; no image is uploaded.'}</small>{photoError && <span className="form-error">{photoError}</span>}</div>
         <div className="category-row"><span>Or choose a category</span><div className="category-chips">{categoryData.map(({ label, local, icon: Icon, color }) => <button key={label} className={`category-chip ${selectedCategory === label ? 'selected' : ''}`} onClick={() => chooseCategory(label)}><span className={`category-icon ${color}`}><Icon size={16} /></span><span>{label}</span><small>{local}</small></button>)}</div></div>
