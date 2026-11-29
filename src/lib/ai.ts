@@ -127,6 +127,6 @@ function malformed(message: string): AiResult<never> {
   return { data: null, error: { code: 'malformed', message, retryable: false } };
 }
 
-export function languageCode(language: Language): SupportedAiLanguage {
+export function languageCode(language: Language): 'en' | 'te' | 'hi' {
   return language === 'TE' ? 'te' : language === 'HI' ? 'hi' : 'en';
 }

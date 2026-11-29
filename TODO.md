@@ -18,8 +18,8 @@
 
 ## Phase 4 outcomes
 
-- [ ] Voice-first job creation keeps typed/manual entry available and exposes truthful listening, processing, error, retry and offline states.
-- [ ] Speech-to-text contracts support English, Telugu and Hindi through a server-only provider boundary, with browser/manual fallback and no private key in frontend output.
+- [x] Voice-first job creation keeps typed/manual entry available and exposes truthful listening, processing, error, retry and offline states. MediaRecorder capture is used when the public server boundary is configured; browser-native recognition and typed entry remain fallbacks.
+- [x] Speech-to-text contracts support English, Telugu and Hindi through a server-only provider boundary, with browser/manual fallback and no private key in frontend output. Live provider execution remains externally unverified.
 - [ ] Structured AI extraction returns validated category, problem description, urgency and scheduling fields and never publishes without customer review and confirmation.
 - [ ] Photo intake validates size/type and exposes a non-diagnostic classification boundary with manual category selection when the provider is unavailable.
 - [ ] Smart categorization and worker recommendations are constrained to known categories, explain uncertainty and cannot directly assign a worker.

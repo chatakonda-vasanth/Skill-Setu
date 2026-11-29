@@ -13,8 +13,12 @@ type SpeechRecognitionLike = {
   abort: () => void;
 };
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
-
 type SpeechWindow = Window & { SpeechRecognition?: SpeechRecognitionConstructor; webkitSpeechRecognition?: SpeechRecognitionConstructor };
+
+export type AudioRecordingController = {
+  stop: () => Promise<Blob>;
+  cancel: () => void;
+};
 
 export function localeForLanguage(language: 'EN' | 'TE' | 'HI'): SpeechLocale {
   return language === 'TE' ? 'te-IN' : language === 'HI' ? 'hi-IN' : 'en-IN';
@@ -24,6 +28,51 @@ export function browserSpeechRecognitionAvailable(): boolean {
   if (typeof window === 'undefined') return false;
   const speechWindow = window as SpeechWindow;
   return Boolean(speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition);
+}
+
+export function audioRecordingAvailable(): boolean {
+  return typeof window !== 'undefined' && typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
+}
+
+export async function startAudioRecording(options: { onError: (message: string) => void }): Promise<AudioRecordingController | null> {
+  if (!audioRecordingAvailable()) return null;
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch {
+    options.onError('Microphone permission was not granted. You can type the issue instead.');
+    return null;
+  }
+
+  const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find((candidate) => MediaRecorder.isTypeSupported(candidate)) ?? '';
+  let recorder: MediaRecorder;
+  try {
+    recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  } catch {
+    stream.getTracks().forEach((track) => track.stop());
+    options.onError('This browser cannot record microphone audio. You can type the issue instead.');
+    return null;
+  }
+  const chunks: BlobPart[] = [];
+  let settled = false;
+  const cleanup = () => stream.getTracks().forEach((track) => track.stop());
+  recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
+  const stop = () => new Promise<Blob>((resolve, reject) => {
+    if (settled) { reject(new Error('Audio recording has already ended.')); return; }
+    settled = true;
+    recorder.onerror = () => { cleanup(); reject(new Error('Audio recording failed.')); };
+    recorder.onstop = () => { cleanup(); resolve(new Blob(chunks, { type: recorder.mimeType || mimeType || 'audio/webm' })); };
+    recorder.stop();
+  });
+  const cancel = () => {
+    if (settled) return;
+    settled = true;
+    recorder.onstop = null;
+    recorder.stop();
+    cleanup();
+  };
+  recorder.start();
+  return { stop, cancel };
 }
 
 export function startBrowserSpeechRecognition(options: {

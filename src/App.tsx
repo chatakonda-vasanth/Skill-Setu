@@ -49,7 +49,9 @@ import {
 import { classifyIssue, createId, parseQuote, validateJobDraft } from './lib/domain';
 import type { Language, PersistedState, ServiceJob } from './lib/domain';
 import { loadState, saveState } from './lib/persistence';
-import { browserSpeechRecognitionAvailable, speakText, startBrowserSpeechRecognition } from './lib/speech';
+import { browserSpeechRecognitionAvailable, audioRecordingAvailable, speakText, startAudioRecording, startBrowserSpeechRecognition } from './lib/speech';
+import { aiServerConfigured, requestTranscriptionBlob } from './lib/ai-client';
+import { languageCode } from './lib/ai';
 import { backendStatus, supabaseConfigured } from './lib/supabase';
 import { acceptJob, cancelJob, createJob, getCurrentProfile, getSession, onAuthStateChange, signInWithOtp, signOut, subscribeToJob, submitQuote, verifyOtp } from './lib/backend';
 import type { Profile } from './lib/backend';
@@ -140,7 +142,7 @@ function App() {
   const [isDark, setIsDark] = useState(() => storedState.isDark);
   const [activeView, setActiveView] = useState<View>('overview');
   const [isRecording, setIsRecording] = useState(false);
-  const [voiceState, setVoiceState] = useState<'idle' | 'listening' | 'error' | 'offline'>('idle');
+  const [voiceState, setVoiceState] = useState<'idle' | 'listening' | 'processing' | 'error' | 'offline'>('idle');
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
   const [hasTranscript, setHasTranscript] = useState(() => Boolean(storedState.transcript));
   const [selectedCategory, setSelectedCategory] = useState(() => storedState.selectedCategory);
@@ -156,6 +158,7 @@ function App() {
   const [reviewedWorkerIds, setReviewedWorkerIds] = useState(() => storedState.reviewedWorkerIds);
   const [toast, setToast] = useState('');
   const speechRef = useRef<ReturnType<typeof startBrowserSpeechRecognition>>(null);
+  const audioRecorderRef = useRef<Awaited<ReturnType<typeof startAudioRecording>>>(null);
   const t = copy[language];
 
   useEffect(() => {
@@ -243,21 +246,52 @@ function App() {
     showToast(classification.safetyFlag ? 'Safety words detected. Review the safety guidance before continuing.' : 'Description structured locally. Review it before publishing.');
   };
 
-  const startVoiceCapture = () => {
+  const startVoiceCapture = async () => {
     if (isRecording) {
-      speechRef.current?.stop();
-      return;
-    }
-    if (!browserSpeechRecognitionAvailable()) {
-      setShowTypedFallback(true);
-      setVoiceState('error');
-      showToast('Browser speech recognition is unavailable. Type the issue instead.');
+      if (audioRecorderRef.current) {
+        setVoiceState('processing');
+        const recorder = audioRecorderRef.current;
+        audioRecorderRef.current = null;
+        setIsRecording(false);
+        try {
+          const blob = await recorder.stop();
+          const transcription = await requestTranscriptionBlob(blob, languageCode(language));
+          if (transcription.error || !transcription.data) {
+            setVoiceState(transcription.error?.code === 'offline' ? 'offline' : 'error');
+            setShowTypedFallback(true);
+            showToast(transcription.error?.message ?? 'Transcription was unavailable. You can type the issue instead.');
+          } else {
+            setVoiceState('idle');
+            applyDescription(transcription.data.text, 'speech');
+          }
+        } catch {
+          setVoiceState('error');
+          setShowTypedFallback(true);
+          showToast('Recording could not be transcribed. You can type the issue instead.');
+        }
+      } else {
+        speechRef.current?.stop();
+      }
       return;
     }
     if (!isOnline) {
       setShowTypedFallback(true);
       setVoiceState('offline');
       showToast('You are offline. Type the issue instead, or try voice again when connected.');
+      return;
+    }
+    if (aiServerConfigured() && audioRecordingAvailable()) {
+      setIsRecording(true);
+      setVoiceState('listening');
+      showToast('Recording securely for server transcription…');
+      audioRecorderRef.current = await startAudioRecording({ onError: (message) => { setIsRecording(false); setVoiceState('error'); setShowTypedFallback(true); showToast(message); } });
+      if (!audioRecorderRef.current) setIsRecording(false);
+      return;
+    }
+    if (!browserSpeechRecognitionAvailable()) {
+      setShowTypedFallback(true);
+      setVoiceState('error');
+      showToast('Voice recording is unavailable. Type the issue instead.');
       return;
     }
     setIsRecording(true);
@@ -468,7 +502,7 @@ function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, s
           </button>
         </div>
         <div className="voice-hint"><Volume2 size={16} /><span>Try saying “Kitchen tap is leaking continuously”</span><span className="hint-lang">తెలుగు · हिंदी</span></div>
-        {voiceState !== 'idle' && <div className={`voice-state ${voiceState}`} role="status"><span>{voiceState === 'listening' ? 'Listening… keep speaking naturally.' : voiceState === 'offline' ? 'Offline: voice provider unavailable. Your typed draft still works.' : 'Voice unavailable right now. Your typed draft still works.'}</span>{voiceState !== 'listening' && <button className="ghost-button" onClick={startVoiceCapture}>Try again</button>}</div>}
+        {voiceState !== 'idle' && <div className={`voice-state ${voiceState}`} role="status"><span>{voiceState === 'listening' ? (aiServerConfigured() && audioRecordingAvailable() ? 'Recording… tap again to transcribe securely.' : 'Listening… keep speaking naturally.') : voiceState === 'processing' ? 'Transcribing securely…' : voiceState === 'offline' ? 'Offline: voice provider unavailable. Your typed draft still works.' : 'Voice unavailable right now. Your typed draft still works.'}</span>{voiceState !== 'listening' && voiceState !== 'processing' && <button className="ghost-button" onClick={() => void startVoiceCapture()}>Try again</button>}</div>}
         {(showTypedFallback || hasTranscript) && <div className="transcript-block"><div className="transcript-head"><div><span className="status-dot green" /> {hasTranscript ? 'DESCRIPTION READY' : 'TYPE YOUR ISSUE'} <span className="confidence">Local rules only</span></div><button onClick={() => setShowTypedFallback(!showTypedFallback)}><MessageSquare size={14} /> {showTypedFallback ? 'Hide' : 'Edit words'}</button></div><textarea aria-label="Issue description" value={typedIssue} onChange={(e) => setTypedIssue(e.target.value)} onBlur={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')} placeholder="Example: Kitchen tap is leaking continuously" rows={3} /><button className="ghost-button" onClick={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')}>Structure description</button></div>}
         <div className="photo-input"><label htmlFor="issue-photo">Optional issue photo</label><input id="issue-photo" type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { setPhotoError('Photo must be 5 MB or smaller.'); setPhotoName(''); return; } setPhotoError(''); setPhotoName(file.name); setJob((current: ServiceJob) => ({ ...current, photoName: file.name })); }} /><small>{photoName ? `Selected locally: ${photoName}` : 'Photo classification is not connected; no image is uploaded.'}</small>{photoError && <span className="form-error">{photoError}</span>}</div>
         <div className="category-row"><span>Or choose a category</span><div className="category-chips">{categoryData.map(({ label, local, icon: Icon, color }) => <button key={label} className={`category-chip ${selectedCategory === label ? 'selected' : ''}`} onClick={() => chooseCategory(label)}><span className={`category-icon ${color}`}><Icon size={16} /></span><span>{label}</span><small>{local}</small></button>)}</div></div>

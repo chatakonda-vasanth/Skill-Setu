@@ -23,7 +23,7 @@ pnpm audit
 ## Implemented and verified locally
 
 - Customer, worker and admin views retain selected language, theme, draft text, active request, worker availability, quote and review state in versioned `localStorage`.
-- English, Telugu and Hindi labels are available. Browser-native speech recognition is used when the browser exposes it; otherwise the UI provides an explicit typed fallback. Browser-native text-to-speech is used for worker summaries when supported.
+- English, Telugu and Hindi labels are available. When the public server AI boundary is configured, the browser records mono microphone audio with MediaRecorder and sends it to the server transcription endpoint; otherwise browser-native speech recognition is used when available, followed by explicit typed fallback. Browser-native text-to-speech is used for worker summaries when supported.
 - Deterministic local rules classify common plumbing, electrical, carpentry and appliance descriptions and label the result `local-rules`; this is not an AI-provider response.
 - Gas, fire, electrical and structural keywords are safety flagged. Safety-flagged requests are routed to the safety center and ordinary matching is blocked.
 - Draft, photo filename and quote validation run before publication/acceptance. Raw image bytes, exact addresses and identity documents are not persisted by the local adapter.
@@ -32,7 +32,7 @@ pnpm audit
 - A reviewed Supabase migration exists at `supabase/migrations/001_skillsetu_core.sql` with profiles, workers, jobs, assignments, quotes, status history, audit logs, triggers and RLS policies.
 - Phase 2 adds `src/lib/backend.ts`: Supabase phone OTP, session/profile lookup, customer job CRUD, quote/cancel/accept RPC calls and per-job realtime subscriptions. These paths activate only when Supabase URL and anon key are configured and a real session exists; they never use a service-role key.
 - Phase 3 adds private worker-document metadata/storage policies, verification history and expiry handling, a privacy-preserving PostGIS matching RPC, notification queue/idempotency records, authenticated rate-limit primitives and fail-closed document/matching/notification adapters. `pnpm test:migrations` performs static migration contract checks when no live database is available.
-- Phase 4 planning and contracts are recorded in `plan.md` and `PHASE4_PROVIDER_REPORT.md`. `src/lib/ai.ts` validates untrusted transcription, extraction, photo, assistant and safety-shaped responses; invalid or unavailable provider results fail closed. The customer voice flow now exposes listening, offline and retry/manual-entry states while preserving browser-native EN/TE/HI recognition and typed fallback.
+- Phase 4 planning and contracts are recorded in `plan.md` and `PHASE4_PROVIDER_REPORT.md`. `src/lib/ai.ts` validates untrusted transcription, extraction, photo, assistant and safety-shaped responses; invalid or unavailable provider results fail closed. The customer voice flow now exposes recording, secure transcription processing, offline and retry/manual-entry states while preserving browser-native EN/TE/HI recognition and typed fallback.
 
 ## Simulated, incomplete or credential-dependent
 

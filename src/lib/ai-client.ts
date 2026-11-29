@@ -5,6 +5,10 @@ function providerFailure(code: AiFailure['code'], message: string, retryable: bo
   return { data: null, error: { code, message, retryable } };
 }
 
+export function aiServerConfigured(): boolean {
+  return Boolean((import.meta.env.VITE_AI_API_BASE_URL as string | undefined)?.trim());
+}
+
 async function postJson<T>(path: string, body: unknown, validate: (value: unknown) => AiResult<T>, timeoutMs = 12_000): Promise<AiResult<T>> {
   const endpointBase = (import.meta.env.VITE_AI_API_BASE_URL as string | undefined)?.replace(/\/$/, '');
   if (!endpointBase) return unavailableAi();
@@ -32,4 +36,19 @@ export function requestJobExtraction(input: { text: string; language: 'en' | 'te
 
 export function requestTranscription(input: { audioBase64: string; mimeType: string; language: 'en' | 'te' | 'hi' }): Promise<AiResult<TranscriptionResult>> {
   return postJson('/api/ai/transcribe', input, validateTranscription);
+}
+
+export async function requestTranscriptionBlob(blob: Blob, language: 'en' | 'te' | 'hi'): Promise<AiResult<TranscriptionResult>> {
+  if (!aiServerConfigured()) return unavailableAi();
+  const audioBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Audio could not be prepared.'));
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      resolve(result.includes(',') ? result.slice(result.indexOf(',') + 1) : result);
+    };
+    reader.readAsDataURL(blob);
+  }).catch(() => '');
+  if (!audioBase64) return providerFailure('malformed', 'Audio could not be prepared for transcription. Continue manually.', false);
+  return requestTranscription({ audioBase64, mimeType: blob.type || 'audio/webm', language });
 }
