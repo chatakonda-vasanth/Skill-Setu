@@ -17,6 +17,11 @@ export default tseslint.config(
     rules: { 'no-empty': ['error', { allowEmptyCatch: true }] },
   },
   {
+    files: ['server/**/*.mjs'],
+    languageOptions: { globals: { AbortController: 'readonly', AbortSignal: 'readonly', Blob: 'readonly', Buffer: 'readonly', FormData: 'readonly', Response: 'readonly', URL: 'readonly', clearTimeout: 'readonly', console: 'readonly', fetch: 'readonly', process: 'readonly', setTimeout: 'readonly' } },
+    rules: { 'no-empty': ['error', { allowEmptyCatch: true }] },
+  },
+  {
     files: ['src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks, 'react-refresh': reactRefresh },
     rules: {
