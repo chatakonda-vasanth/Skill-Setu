@@ -21,6 +21,9 @@ Implemented only Phase 4 Step 4 on `phase-4/ai-powered-intelligence`. Phase 4 St
 - Manual category and description entry remains available when storage, vision or network access is unavailable.
 - Classification results remain editable and do not publish, assign, authorize payment or change lifecycle state.
 - Existing customer confirmation remains required before job creation.
+- Step 4.1 adds transactional customer-job/photo association with a customer-scoped request UUID and duplicate-safe retry behavior.
+- Failed association rolls back the newly created job; unassociated uploads remain expiry-eligible rather than being reported as attached.
+- Admin-only cleanup claims expired, unassociated and non-held metadata with row locks, deletes Storage objects first, finalizes metadata only after success, retries stale claims and audits claim/retry/completion actions without image contents.
 
 ## Storage implementation
 
@@ -34,7 +37,7 @@ Migration `004_phase4_customer_photos.sql` creates:
 
 The client verifies the bucket through the Supabase Storage boundary before upload. If storage or metadata persistence fails, the object is removed where possible and the UI reports failure rather than claiming upload success.
 
-A scheduled retention worker is still required to delete expired metadata and objects after `expires_at`.
+The client boundary exposes the claim/delete/finalize sequence for a scheduled admin retention worker. Associated jobs and `retention_hold` rows are excluded from cleanup.
 
 ## AI provider status
 
@@ -62,7 +65,7 @@ Passed:
 - Server tests: 8 passed.
 - Frontend tests: 21 passed across 7 files.
 - Accessibility test: 1 passed.
-- Migration contract checks: 4 migrations passed.
+- Migration contract checks: 5 migrations passed.
 - TypeScript: passed.
 - ESLint: passed.
 - Production build: passed.
@@ -79,8 +82,8 @@ The production build still emits non-fatal third-party `lucide-react` module-dir
 - No live Supabase Storage bucket/RLS test was executed.
 - No live vision provider request was executed.
 - Docker/Podman was unavailable, so no actual container image build was performed.
-- Abandoned-upload deletion requires a scheduled retention worker.
-- Photo metadata is currently created before a job association; a later job-association/retention operation should be added before production rollout.
+- No live scheduled cleanup execution was run; the admin worker still requires deployment scheduling and operational monitoring.
+- Live ownership, RLS, Storage, duplicate-request, failed-transaction, dispute-hold and cleanup tests remain outstanding.
 
 ## Changed files
 
@@ -101,6 +104,7 @@ The production build still emits non-fatal third-party `lucide-react` module-dir
 - `src/lib/backend.ts`
 - `src/styles.css`
 - `supabase/migrations/004_phase4_customer_photos.sql`
+- `supabase/migrations/005_phase4_1_photo_lifecycle.sql`
 
 ## Delivery status
 

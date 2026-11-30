@@ -23,13 +23,14 @@
 - [x] A Node 22 server runtime exposes secure `/api/ai/transcribe` and `/api/ai/extract-job` routes with request validation, auth hooks, rate limiting, provider timeouts/retries and typed failures. Live provider execution remains externally unverified.
 - [x] Step 3 security hardening fails closed for production auth, validates media signatures, ignores spoofed forwarding headers by default, applies IP/user rate-limit keys and caps concurrent audio processing; the limiter remains process-local.
 - [x] Step 4 adds camera/gallery photo intake, up to three non-persistent previews, image signature/dimension/size validation, private authenticated `customer-photos` storage migration, manual fallback and a server-only non-diagnostic vision classification boundary.
+- [x] Step 4.1 associates uploaded photo metadata with the correct customer job through an idempotent transactional RPC and stable request UUID, rolls back failed association/job creation, and adds admin-only expiry claims, Storage-first finalization, stale-claim retry, active-job/retention-hold protection and metadata-only audit logging.
 - [ ] Structured AI extraction is not yet connected to the customer UI; the server endpoint returns validated category, problem description, urgency and scheduling fields and never publishes without customer review and confirmation.
-- [ ] Photo intake validates size/type and exposes a non-diagnostic classification boundary with manual category selection when the provider is unavailable.
+- [x] Photo intake validates size/type and exposes a non-diagnostic classification boundary with manual category selection when the provider is unavailable.
 - [ ] Smart categorization and worker recommendations are constrained to known categories, explain uncertainty and cannot directly assign a worker.
 - [ ] Multilingual assistant and AI support responses are provider-backed only when configured, identify escalation needs, do not fabricate account state and provide typed fallback otherwise.
 - [ ] Safety-aware guidance keeps deterministic hazard rules as the first layer, treats AI as uncertain, shows immediate guidance and routes high-risk cases away from ordinary matching.
 - [ ] Loading, timeout, retry, rate-limit, malformed-response, offline and manual-fallback behavior is covered by unit, integration, security, accessibility and end-to-end state tests.
-- [ ] Documentation records provider choices, changed files, secret boundaries, retention expectations and the difference between local functionality and live integration.
+- [x] Documentation records provider choices, changed files, secret boundaries, retention expectations and the difference between local functionality and live integration.
 
 ## External verification still required
 
@@ -37,6 +38,6 @@
 - [ ] Apply `003_phase3_marketplace.sql` to a non-production project and run independent customer/worker/admin, private-storage, matching, concurrent-acceptance, realtime-authorization and notification-queue tests.
 - [ ] Configure a server runtime and provider secrets, then run live Sarvam STT/TTS, structured LLM, vision, timeout/retry, privacy and rate-limit tests.
 - [ ] Replace the process-local AI rate limiter with a shared store before running more than one production instance; configure trusted proxy behavior at the edge and verify forwarded-header rewriting.
-- [ ] Apply `004_phase4_customer_photos.sql` to a non-production Supabase project, verify bucket/RLS ownership with independent customer/admin accounts, test signed access and run abandoned-upload cleanup.
+- [ ] Apply `004_phase4_customer_photos.sql` and `005_phase4_1_photo_lifecycle.sql` to a non-production Supabase project, verify customer/admin ownership and job association with independent accounts, test private signed access, duplicate requests, failed creation, dispute holds and run the admin cleanup worker.
 - [ ] Configure a vision provider and execute live image classification, timeout, malformed-response and privacy/retention tests; mocked tests do not establish live integration.
 - [ ] Production integration remains open: server-side notification worker/provider, retry execution, PostGIS deployment validation, worker verification UI, SMS/IVR, Razorpay, abuse controls, operational monitoring and complete production admin workflows require provider configuration and end-to-end tests.

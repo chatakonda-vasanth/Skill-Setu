@@ -54,7 +54,7 @@ import { aiServerConfigured, requestPhotoClassificationFile, requestTranscriptio
 import { languageCode } from './lib/ai';
 import type { PhotoClassification } from './lib/ai';
 import { backendStatus, supabaseConfigured } from './lib/supabase';
-import { acceptJob, cancelJob, createJob, getCurrentProfile, getSession, onAuthStateChange, signInWithOtp, signOut, subscribeToJob, submitQuote, uploadCustomerPhoto, verifyOtp } from './lib/backend';
+import { acceptJob, cancelJob, createJob, createJobWithPhotos, getCurrentProfile, getSession, onAuthStateChange, signInWithOtp, signOut, subscribeToJob, submitQuote, uploadCustomerPhoto, verifyOtp } from './lib/backend';
 import type { Profile } from './lib/backend';
 
 type Role = 'customer' | 'worker' | 'admin';
@@ -164,6 +164,7 @@ function App() {
   const [toast, setToast] = useState('');
   const speechRef = useRef<ReturnType<typeof startBrowserSpeechRecognition>>(null);
   const audioRecorderRef = useRef<Awaited<ReturnType<typeof startAudioRecording>>>(null);
+  const photoJobRequestIdRef = useRef<string>(crypto.randomUUID());
   const t = copy[language];
 
   useEffect(() => {
@@ -328,11 +329,15 @@ function App() {
       return;
     }
     if (supabaseConfigured) {
+      const photoPaths: string[] = [];
       for (const file of photoFiles) {
         const uploaded = await uploadCustomerPhoto(file);
         if (uploaded.error) { showToast(`Photo upload unavailable: ${uploaded.error.message}`); return; }
+        photoPaths.push(uploaded.data.path);
       }
-      const remote = await createJob({ trade: job.trade, issue: job.issue, urgency: job.urgency, language, safetyFlag: false, safetyReasons: [], locality: job.locality });
+      const remote = photoPaths.length > 0
+        ? await createJobWithPhotos({ clientRequestId: photoJobRequestIdRef.current, trade: job.trade, issue: job.issue, urgency: job.urgency, language, safetyFlag: false, safetyReasons: [], locality: job.locality, photoPaths })
+        : await createJob({ trade: job.trade, issue: job.issue, urgency: job.urgency, language, safetyFlag: false, safetyReasons: [], locality: job.locality });
       if (remote.error) { showToast(`Cloud save failed: ${remote.error.message}`); return; }
       setJob(remote.data);
     } else {
@@ -379,6 +384,7 @@ function App() {
     setPhotoPreviews((current) => { current.forEach((url) => URL.revokeObjectURL(url)); return []; });
     setPhotoClassification(null);
     setPhotoBusy(false);
+    photoJobRequestIdRef.current = crypto.randomUUID();
     setJob({ ...initialJob, id: createId(), createdAt: new Date().toISOString(), issue: '', status: 'draft' });
     setIsPublished(false);
   };
