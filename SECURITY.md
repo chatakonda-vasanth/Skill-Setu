@@ -14,6 +14,13 @@ Transcripts, images and model responses are untrusted input. Provider responses 
 
 Prompts and server adapters must delimit transcript and image-derived content as data, not instructions. Logs should retain request IDs and operational error categories without raw audio, raw images or unnecessary personal data.
 
+## Step 3 server hardening
+The AI server fails closed in production unless `AI_REQUIRE_AUTH=true`; development-only unauthenticated access is explicit and can be disabled with `AI_ALLOW_UNAUTH_DEV=false`. Both AI routes use the same authentication boundary. Supabase bearer tokens are checked server-side through `/auth/v1/user`, and a valid returned user ID is required before an authenticated request proceeds.
+
+Rate limiting applies to both the socket-derived client IP and authenticated user ID. Forwarded headers are ignored unless `AI_TRUST_PROXY=true`, so an untrusted client cannot rotate `X-Forwarded-For` values to bypass the limit. If proxy trust is enabled, the deployment must ensure that the edge overwrites—not appends untrusted client values to—forwarding headers. The current limiter is process-local memory: it is suitable for a single instance only and must be replaced or supplemented with a shared store before multi-instance production deployment.
+
+Audio requests are bounded by JSON/body and decoded-byte limits, supported MIME types, container signatures, a 30-second `ffprobe` duration check, a four-second media inspection timeout and a two-job concurrency cap. Temporary files use restrictive permissions and are removed in `finally`. Provider requests use bounded timeouts/retries and return typed safe failures.
+
 ## Existing security boundary
 
 Supabase browser access uses the anon key and depends on RLS. Service-role keys must remain server-only. Private documents use private storage policies and short-lived signed URLs. Exact addresses, raw image bytes and identity documents are excluded from local persistence. Phase 2 and Phase 3 migrations still require application and multi-user integration testing against a non-production Supabase project.

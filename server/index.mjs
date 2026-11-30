@@ -16,23 +16,31 @@ const allowedAudio = new Map([
 ]);
 const maxAudioBytes = 10 * 1024 * 1024;
 const maxAudioSeconds = 30;
+const maxConcurrentAudioJobs = 2;
 const rateBuckets = new Map();
+let activeAudioJobs = 0;
 
 function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   res.end(JSON.stringify(body));
 }
 
-function clientIp(req) { return req.socket.remoteAddress || 'unknown'; }
+function clientIp(req, env) {
+  if (env.AI_TRUST_PROXY === 'true') {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim()) return forwarded.split(',')[0].trim();
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
 
-function rateLimit(req, env) {
+function rateLimit(req, env, userId) {
   const limit = Number(env.AI_RATE_LIMIT_PER_MINUTE || 10);
   const now = Date.now();
-  const key = clientIp(req);
-  const recent = (rateBuckets.get(key) || []).filter((time) => now - time < 60_000);
-  if (recent.length >= limit) return false;
-  recent.push(now);
-  rateBuckets.set(key, recent);
+  const keys = [`ip:${clientIp(req, env)}`];
+  if (userId) keys.push(`user:${userId}`);
+  const recentByKey = keys.map((key) => [key, (rateBuckets.get(key) || []).filter((time) => now - time < 60_000)]);
+  if (recentByKey.some(([, recent]) => recent.length >= limit)) return false;
+  recentByKey.forEach(([key, recent]) => { recent.push(now); rateBuckets.set(key, recent); });
   return true;
 }
 
@@ -57,7 +65,20 @@ export function validateAudioInput(input) {
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(input.audioBase64)) return { ok: false, failure: aiFailure('malformed', 'Audio encoding is invalid.', false, 400) };
   const audioBytes = Buffer.from(input.audioBase64, 'base64');
   if (audioBytes.length === 0 || audioBytes.length > maxAudioBytes) return { ok: false, failure: aiFailure('malformed', 'Audio is empty or exceeds the 10 MB limit.', false, 413) };
+  if (!hasMediaSignature(audioBytes, mimeType)) return { ok: false, failure: aiFailure('malformed', 'Audio content does not match its declared format.', false, 415) };
   return { ok: true, data: { audioBytes, mimeType, extension: allowedAudio.get(mimeType) } };
+}
+
+function hasMediaSignature(bytes, mimeType) {
+  const ascii = (offset, length) => Buffer.from(bytes.subarray(offset, offset + length)).toString('ascii');
+  if (mimeType.startsWith('audio/webm')) return bytes.length >= 4 && bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+  if (mimeType.startsWith('audio/ogg')) return ascii(0, 4) === 'OggS';
+  if (mimeType === 'audio/wav' || mimeType === 'audio/x-wav') return ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WAVE';
+  if (mimeType === 'audio/flac') return ascii(0, 4) === 'fLaC';
+  if (mimeType === 'audio/mp4' || mimeType === 'audio/x-m4a') return ascii(4, 4) === 'ftyp';
+  if (mimeType === 'audio/mpeg' || mimeType === 'audio/mp3') return ascii(0, 3) === 'ID3' || (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
+  if (mimeType === 'audio/aac') return bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xf6) === 0xf0;
+  return false;
 }
 
 async function validateDuration(audioBytes, extension) {
@@ -76,7 +97,8 @@ async function validateDuration(audioBytes, extension) {
 }
 
 async function authenticateRequest(req, env) {
-  if (env.AI_REQUIRE_AUTH !== 'true') return { ok: true };
+  if (env.NODE_ENV === 'production' && env.AI_REQUIRE_AUTH !== 'true') return { ok: false, failure: aiFailure('unavailable', 'AI authentication is required in production.', false, 503) };
+  if (env.AI_REQUIRE_AUTH !== 'true') return env.AI_ALLOW_UNAUTH_DEV === 'false' ? { ok: false, failure: aiFailure('unavailable', 'Unauthenticated AI access is disabled.', false, 503) } : { ok: true };
   const authorization = req.headers.authorization;
   const supabaseUrl = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
   const anonKey = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY;
@@ -84,25 +106,31 @@ async function authenticateRequest(req, env) {
   if (!supabaseUrl || !anonKey) return { ok: false, failure: aiFailure('unavailable', 'Authenticated AI requests are not configured.', false, 503) };
   try {
     const response = await fetch(`${supabaseUrl.replace(/\/$/, '')}/auth/v1/user`, { headers: { Authorization: authorization, apikey: anonKey }, signal: AbortSignal.timeout(4_000) });
-    return response.ok ? { ok: true } : { ok: false, failure: aiFailure('provider_error', 'Authentication failed.', false, 401) };
+    if (!response.ok) return { ok: false, failure: aiFailure('provider_error', 'Authentication failed.', false, 401) };
+    const user = await response.json();
+    return user?.id ? { ok: true, userId: String(user.id) } : { ok: false, failure: aiFailure('provider_error', 'Authentication failed.', false, 401) };
   } catch { return { ok: false, failure: aiFailure('provider_error', 'Authentication service is unavailable.', true, 503) }; }
 }
 
 async function handleApi(req, res, env) {
   const auth = await authenticateRequest(req, env);
   if (!auth.ok) return json(res, auth.failure.status, auth.failure.body);
-  if (!rateLimit(req, env)) { const failure = aiFailure('rate_limited', 'Too many AI requests. Retry shortly.', true, 429); return json(res, failure.status, failure.body); }
+  if (!rateLimit(req, env, auth.userId)) { const failure = aiFailure('rate_limited', 'Too many AI requests. Retry shortly.', true, 429); return json(res, failure.status, failure.body); }
   let body;
   try { body = await readBody(req); } catch (error) { const failure = error.status ? aiFailure('malformed', error.message, false, error.status) : aiFailure('malformed', 'Request could not be read.', false, 400); return json(res, failure.status, failure.body); }
 
   if (req.url === '/api/ai/transcribe') {
+    if (activeAudioJobs >= maxConcurrentAudioJobs) { const failure = aiFailure('rate_limited', 'Audio processing is busy. Retry shortly.', true, 429); return json(res, failure.status, failure.body); }
     const audio = validateAudioInput(body);
     if (!audio.ok) return json(res, audio.failure.status, audio.failure.body);
     if (!env.SARVAM_API_KEY?.trim()) { const failure = aiFailure('unavailable', 'Speech transcription is not configured. Continue with browser or typed entry.', false, 503); return json(res, failure.status, failure.body); }
-    const durationFailure = await validateDuration(audio.data.audioBytes, audio.data.extension);
-    if (durationFailure) return json(res, durationFailure.status, durationFailure.body);
-    const result = await transcribeWithSarvam({ ...audio.data, language: body.language }, env);
-    return json(res, result.status, result.body);
+    activeAudioJobs += 1;
+    try {
+      const durationFailure = await validateDuration(audio.data.audioBytes, audio.data.extension);
+      if (durationFailure) return json(res, durationFailure.status, durationFailure.body);
+      const result = await transcribeWithSarvam({ ...audio.data, language: body.language }, env);
+      return json(res, result.status, result.body);
+    } finally { activeAudioJobs -= 1; }
   }
 
   if (req.url === '/api/ai/extract-job') {

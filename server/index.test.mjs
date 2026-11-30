@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createAppServer, validateAudioInput } from './index.mjs';
 import { extractJobWithLlm, transcribeWithSarvam } from './providers.mjs';
 
-const validAudio = Buffer.from('audio bytes').toString('base64');
+const validAudio = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0x00, 0x00, 0x00]).toString('base64');
 const extraction = { serviceCategory: 'Plumber', problemDescription: 'A leaking kitchen tap', urgency: 'soon', schedule: { date: null, time: null, naturalLanguage: null }, missingFields: ['locality'], confidence: 0.82, needsConfirmation: true };
 
 function responseJson(payload, status = 200) { return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } }); }
@@ -16,6 +16,7 @@ function withFetch(handler) {
 
 test('validates supported audio and rejects invalid or oversized input', () => {
   assert.equal(validateAudioInput({ audioBase64: validAudio, mimeType: 'audio/webm', language: 'en' }).ok, true);
+  assert.equal(validateAudioInput({ audioBase64: Buffer.from('not media').toString('base64'), mimeType: 'audio/webm', language: 'en' }).failure.status, 415);
   assert.equal(validateAudioInput({ audioBase64: validAudio, mimeType: 'application/exe', language: 'en' }).failure.status, 415);
   assert.equal(validateAudioInput({ audioBase64: 'A'.repeat(15_000_000), mimeType: 'audio/webm', language: 'en' }).failure.status, 413);
   assert.equal(validateAudioInput({ audioBase64: validAudio, mimeType: 'audio/webm', language: 'ta' }).failure.status, 400);
@@ -77,6 +78,27 @@ test('enforces authentication and per-client rate limits at the endpoint', async
     const payload = JSON.stringify({ audioBase64: validAudio, mimeType: 'audio/webm', language: 'en' });
     const first = await fetch(`http://127.0.0.1:${limitedPort}/api/ai/transcribe`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload });
     const second = await fetch(`http://127.0.0.1:${limitedPort}/api/ai/transcribe`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload });
+    assert.equal(first.status, 503);
+    assert.equal(second.status, 429);
+  } finally { limitedServer.close(); }
+});
+
+test('fails closed for production without auth and ignores spoofed forwarding headers by default', async () => {
+  const productionServer = createAppServer({ NODE_ENV: 'production' }).listen(0);
+  await new Promise((resolve) => productionServer.once('listening', resolve));
+  const productionPort = productionServer.address().port;
+  try {
+    const response = await fetch(`http://127.0.0.1:${productionPort}/api/ai/extract-job`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'A leaking tap in the kitchen', language: 'en' }) });
+    assert.equal(response.status, 503);
+  } finally { productionServer.close(); }
+
+  const limitedServer = createAppServer({ AI_RATE_LIMIT_PER_MINUTE: '1' }).listen(0, '::1');
+  await new Promise((resolve) => limitedServer.once('listening', resolve));
+  const limitedPort = limitedServer.address().port;
+  try {
+    const payload = JSON.stringify({ text: 'A leaking tap in the kitchen', language: 'en' });
+    const first = await fetch(`http://[::1]:${limitedPort}/api/ai/extract-job`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.10' }, body: payload });
+    const second = await fetch(`http://[::1]:${limitedPort}/api/ai/extract-job`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.20' }, body: payload });
     assert.equal(first.status, 503);
     assert.equal(second.status, 429);
   } finally { limitedServer.close(); }
