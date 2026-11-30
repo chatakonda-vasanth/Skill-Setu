@@ -3,6 +3,7 @@ import type { Language, ServiceJob } from './domain';
 import { supabase } from './supabase';
 import { buildWorkerRecommendations } from './recommendations';
 import type { WorkerRecommendation } from './recommendations';
+import { parseCoordinates } from './location';
 
 export type AppRole = 'customer' | 'worker' | 'admin';
 
@@ -82,19 +83,11 @@ export async function upsertCustomerProfile(input: { displayName: string; prefer
   return result(response.data as Profile, response.error);
 }
 
-export async function createJob(input: { trade: string; issue: string; urgency: 'Normal' | 'High'; language: Language; safetyFlag: boolean; safetyReasons: string[]; locality: string }): Promise<BackendResult<ServiceJob>> {
+export async function createJobWithPhotos(input: { clientRequestId: string; trade: string; issue: string; urgency: 'Normal' | 'High'; language: Language; safetyFlag: boolean; safetyReasons: string[]; locality: string; photoPaths: string[]; latitude: number; longitude: number }): Promise<BackendResult<ServiceJob>> {
+  if (!/^[0-9a-f-]{36}$/i.test(input.clientRequestId) || input.photoPaths.length > 3 || !parseCoordinates(String(input.latitude), String(input.longitude))) return { data: null, error: new Error('The job request, private location or photo list is invalid.') };
   const client = clientOrError();
   if (client.error) return { data: null, error: client.error };
-  const response = await client.data.from('jobs').insert({ trade: input.trade, issue: input.issue.trim(), urgency: input.urgency, language: input.language, safety_flag: input.safetyFlag, safety_reasons: input.safetyReasons, locality: input.locality.trim(), status: input.safetyFlag ? 'safety_escalated' : 'searching' }).select('*').single();
-  if (response.error) return { data: null, error: new Error(response.error.message) };
-  return { data: mapJob(response.data), error: null };
-}
-
-export async function createJobWithPhotos(input: { clientRequestId: string; trade: string; issue: string; urgency: 'Normal' | 'High'; language: Language; safetyFlag: boolean; safetyReasons: string[]; locality: string; photoPaths: string[] }): Promise<BackendResult<ServiceJob>> {
-  if (!/^[0-9a-f-]{36}$/i.test(input.clientRequestId) || input.photoPaths.length > 3) return { data: null, error: new Error('The photo job request is invalid.') };
-  const client = clientOrError();
-  if (client.error) return { data: null, error: client.error };
-  const response = await client.data.rpc('create_customer_job_with_photos', { p_request_id: input.clientRequestId, p_trade: input.trade, p_issue: input.issue.trim(), p_urgency: input.urgency, p_language: input.language, p_safety_flag: input.safetyFlag, p_safety_reasons: input.safetyReasons, p_locality: input.locality.trim(), p_photo_paths: input.photoPaths });
+  const response = await client.data.rpc('create_customer_job_with_photos', { p_request_id: input.clientRequestId, p_trade: input.trade, p_issue: input.issue.trim(), p_urgency: input.urgency, p_language: input.language, p_safety_flag: input.safetyFlag, p_safety_reasons: input.safetyReasons, p_locality: input.locality.trim(), p_photo_paths: input.photoPaths, p_latitude: input.latitude, p_longitude: input.longitude });
   return response.error ? { data: null, error: new Error(response.error.message) } : { data: mapJob(response.data as Record<string, unknown>), error: null };
 }
 

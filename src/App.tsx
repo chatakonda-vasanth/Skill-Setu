@@ -55,7 +55,10 @@ import { aiServerConfigured, requestJobExtraction, requestPhotoClassificationFil
 import { languageCode } from './lib/ai';
 import type { PhotoClassification } from './lib/ai';
 import { backendStatus, supabaseConfigured } from './lib/supabase';
-import { acceptJob, cancelJob, createJob, createJobWithPhotos, findMatchingWorkers, getCurrentProfile, getSession, onAuthStateChange, selectRecommendedWorker, signInWithOtp, signOut, subscribeToJob, submitQuote, uploadCustomerPhoto, verifyOtp } from './lib/backend';
+import { acceptJob, cancelJob, createJobWithPhotos, findMatchingWorkers, getCurrentProfile, getSession, onAuthStateChange, selectRecommendedWorker, signInWithOtp, signOut, subscribeToJob, submitQuote, uploadCustomerPhoto, verifyOtp } from './lib/backend';
+import { parseCoordinates, requestDeviceLocation } from './lib/location';
+import type { PrivateLocation } from './lib/location';
+import { getOrCreateClientRequestId, renewClientRequestId } from './lib/request-id';
 import type { Profile } from './lib/backend';
 
 type Role = 'customer' | 'worker' | 'admin';
@@ -124,7 +127,7 @@ const initialJob: ServiceJob = {
   status: 'draft',
   safetyFlag: false,
   safetyReasons: [],
-  locality: 'Kurnool locality',
+  locality: 'Private service area',
   inputSource: 'manual',
   classificationSource: 'manual',
 };
@@ -160,12 +163,16 @@ function App() {
   const [recommendationsBusy, setRecommendationsBusy] = useState(false);
   const [recommendationsError, setRecommendationsError] = useState('');
   const [selectedWorkerId, setSelectedWorkerId] = useState('');
+  const [privateLocation, setPrivateLocation] = useState<PrivateLocation | null>(null);
+  const [manualLatitude, setManualLatitude] = useState('');
+  const [manualLongitude, setManualLongitude] = useState('');
+  const [locationState, setLocationState] = useState<'idle' | 'requesting' | 'ready' | 'denied' | 'error'>('idle');
   const [showTypedFallback, setShowTypedFallback] = useState(false);
   const [reviewedWorkerIds, setReviewedWorkerIds] = useState(() => storedState.reviewedWorkerIds);
   const [toast, setToast] = useState('');
   const speechRef = useRef<ReturnType<typeof startBrowserSpeechRecognition>>(null);
   const audioRecorderRef = useRef<Awaited<ReturnType<typeof startAudioRecording>>>(null);
-  const photoJobRequestIdRef = useRef<string>(crypto.randomUUID());
+  const clientRequestIdRef = useRef<string>(getOrCreateClientRequestId());
   const extractionRequestRef = useRef(0);
   const t = copy[language];
 
@@ -365,6 +372,31 @@ function App() {
     showToast('Preference saved. This does not assign a worker; a quote and your acceptance are still required.');
   };
 
+  const requestLocation = async () => {
+    if (!navigator.geolocation) { setLocationState('error'); showToast('Device location is unavailable. Enter coordinates manually if you want matching.'); return; }
+    setLocationState('requesting');
+    const result = await requestDeviceLocation(navigator.geolocation);
+    if (!result.ok) {
+      setPrivateLocation(null);
+      setLocationState(result.error === 'denied' ? 'denied' : 'error');
+      showToast(result.error === 'denied' ? 'Location permission was denied. You can enter coordinates manually instead.' : 'Could not read device location. Try again or enter coordinates manually.');
+      return;
+    }
+    setPrivateLocation(result.location);
+    setManualLatitude(String(result.location.latitude));
+    setManualLongitude(String(result.location.longitude));
+    setLocationState('ready');
+    showToast('Location is ready in memory. It will be sent only with your confirmed request.');
+  };
+
+  const useManualLocation = () => {
+    const location = parseCoordinates(manualLatitude, manualLongitude);
+    if (!location) { setPrivateLocation(null); setLocationState('error'); showToast('Enter a valid latitude (-90 to 90) and longitude (-180 to 180).'); return; }
+    setPrivateLocation(location);
+    setLocationState('ready');
+    showToast('Manual location is ready in memory for this request.');
+  };
+
   const publishRequest = async () => {
     if (needsClarification) { showToast('Choose the correct category or add details before continuing.'); return; }
     const errors = validateJobDraft({ issue: job.issue, trade: job.trade, photoName });
@@ -376,15 +408,14 @@ function App() {
       return;
     }
     if (supabaseConfigured) {
+      if (!privateLocation) { showToast('Choose device location or enter valid coordinates before publishing to the configured matching service.'); return; }
       const photoPaths: string[] = [];
       for (const file of photoFiles) {
         const uploaded = await uploadCustomerPhoto(file);
         if (uploaded.error) { showToast(`Photo upload unavailable: ${uploaded.error.message}`); return; }
         photoPaths.push(uploaded.data.path);
       }
-      const remote = photoPaths.length > 0
-        ? await createJobWithPhotos({ clientRequestId: photoJobRequestIdRef.current, trade: job.trade, issue: job.issue, urgency: job.urgency, language, safetyFlag: false, safetyReasons: [], locality: job.locality, photoPaths })
-        : await createJob({ trade: job.trade, issue: job.issue, urgency: job.urgency, language, safetyFlag: false, safetyReasons: [], locality: job.locality });
+      const remote = await createJobWithPhotos({ clientRequestId: clientRequestIdRef.current, trade: job.trade, issue: job.issue, urgency: job.urgency, language, safetyFlag: false, safetyReasons: [], locality: job.locality, photoPaths, latitude: privateLocation.latitude, longitude: privateLocation.longitude });
       if (remote.error) { showToast(`Cloud save failed: ${remote.error.message}`); return; }
       setJob(remote.data);
     } else {
@@ -392,7 +423,7 @@ function App() {
     }
     setIsPublished(true);
     setActiveView('requests');
-    showToast('Request saved on this device. A configured backend is required to alert real workers.');
+    showToast(supabaseConfigured ? 'Request and private matching location saved. No worker has been assigned.' : 'Request saved on this device only. No location was stored and no workers were contacted.');
   };
 
   const cancelRequest = async () => {
@@ -432,7 +463,11 @@ function App() {
     setPhotoClassification(null);
     setNeedsClarification(false);
     setPhotoBusy(false);
-    photoJobRequestIdRef.current = crypto.randomUUID();
+    setPrivateLocation(null);
+    setManualLatitude('');
+    setManualLongitude('');
+    setLocationState('idle');
+    clientRequestIdRef.current = renewClientRequestId();
     setJob({ ...initialJob, id: createId(), createdAt: new Date().toISOString(), issue: '', status: 'draft' });
     setIsPublished(false);
   };
@@ -522,7 +557,7 @@ function App() {
         </header>
 
         <div className="content-wrap">
-          {role === 'customer' && <CustomerView {...{ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, photoPreviews, photoClassification, photoBusy, needsClarification, handlePhotoFiles, cancelRequest, resetDraft, recommendations, recommendationsBusy, recommendationsError, selectedWorkerId, chooseRecommendedWorker }} />}
+          {role === 'customer' && <CustomerView {...{ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, photoPreviews, photoClassification, photoBusy, needsClarification, handlePhotoFiles, cancelRequest, resetDraft, recommendations, recommendationsBusy, recommendationsError, selectedWorkerId, chooseRecommendedWorker, privateLocation, setPrivateLocation, manualLatitude, setManualLatitude, manualLongitude, setManualLongitude, locationState, setLocationState, requestLocation, useManualLocation }} />}
           {role === 'worker' && <WorkerView {...{ activeView, available, setAvailable, accepted, quote, setQuote, acceptWorkerJob, showToast }} />}
           {role === 'admin' && <AdminView {...{ activeView, showToast, reviewWorker }} />}
         </div>
@@ -571,7 +606,7 @@ function NavItem({ icon, label, active, onClick, badge }: { icon: ReactNode; lab
   return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{badge && <em>{badge}</em>}</button>;
 }
 
-function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, photoError, photoPreviews, photoClassification, photoBusy, needsClarification, handlePhotoFiles, cancelRequest, resetDraft, recommendations, recommendationsBusy, recommendationsError, selectedWorkerId, chooseRecommendedWorker }: any) {
+function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, photoError, photoPreviews, photoClassification, photoBusy, needsClarification, handlePhotoFiles, cancelRequest, resetDraft, recommendations, recommendationsBusy, recommendationsError, selectedWorkerId, chooseRecommendedWorker, privateLocation, setPrivateLocation, manualLatitude, setManualLatitude, manualLongitude, setManualLongitude, locationState, setLocationState, requestLocation, useManualLocation }: any) {
   if (activeView === 'safety') return <CustomerSafety onBack={() => resetDraft()} />;
   if (activeView === 'requests') return <><CustomerRequests isPublished={isPublished} job={job} onNew={resetDraft} onCancel={cancelRequest} /><RecommendationsPanel isPublished={isPublished} safety={job.safetyFlag} workers={recommendations} loading={recommendationsBusy} error={recommendationsError} selectedWorkerId={selectedWorkerId} onSelect={chooseRecommendedWorker} /></>;
   return <>
@@ -593,6 +628,14 @@ function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, s
         {voiceState !== 'idle' && <div className={`voice-state ${voiceState}`} role="status"><span>{voiceState === 'listening' ? (aiServerConfigured() && audioRecordingAvailable() ? 'Recording… tap again to transcribe securely.' : 'Listening… keep speaking naturally.') : voiceState === 'processing' ? 'Transcribing securely…' : voiceState === 'offline' ? 'Offline: voice provider unavailable. Your typed draft still works.' : 'Voice unavailable right now. Your typed draft still works.'}</span>{voiceState !== 'listening' && voiceState !== 'processing' && <button className="ghost-button" onClick={() => void startVoiceCapture()}>Try again</button>}</div>}
         {(showTypedFallback || hasTranscript) && <div className="transcript-block"><div className="transcript-head"><div><span className="status-dot green" /> {hasTranscript ? 'DESCRIPTION READY' : 'TYPE YOUR ISSUE'} <span className="confidence">Local rules only</span></div><button onClick={() => setShowTypedFallback(!showTypedFallback)}><MessageSquare size={14} /> {showTypedFallback ? 'Hide' : 'Edit words'}</button></div><textarea aria-label="Issue description" value={typedIssue} onChange={(e) => setTypedIssue(e.target.value)} onBlur={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')} placeholder="Example: Kitchen tap is leaking continuously" rows={3} /><button className="ghost-button" onClick={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')}>Structure description</button></div>}
         <div className="photo-input"><label htmlFor="issue-photo">Optional issue photos</label><input id="issue-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple onChange={(e) => void handlePhotoFiles(e.target.files)} /><small>{photoName ? `${photoPreviews.length} photo${photoPreviews.length === 1 ? '' : 's'} selected. Images are not stored in local storage.` : 'Capture with camera or choose from your gallery. Up to three JPG, PNG or WEBP images.'}</small>{photoPreviews.length > 0 && <div className="photo-preview-grid" aria-label="Selected photo previews">{photoPreviews.map((src: string, index: number) => <img key={src} src={src} alt={`Selected issue photo ${index + 1}`} />)}</div>}{photoBusy && <span className="form-status" role="status">Checking the visible image securely…</span>}{photoClassification && <div className="photo-review" role="status"><strong>Assistive observation: {photoClassification.candidateCategory}</strong><span>{photoClassification.observations.join('. ')}</span><small>{photoClassification.confidence < 0.6 || photoClassification.needsHumanReview ? 'Uncertain — review and edit the category and description manually.' : 'Review this suggestion before confirming.'}</small><em>{photoClassification.disclaimer}</em></div>}{photoError && <span className="form-error">{photoError}</span>}</div>
+        <section className="location-consent" aria-labelledby="location-heading">
+          <div><span className="section-label"><LockKeyhole size={14} /> PRIVATE MATCHING LOCATION</span><h3 id="location-heading">Where should workers travel?</h3><p>We use your coordinates only to check worker service areas and calculate an approximate distance. Your exact coordinates stay in a private database record and are not shown to workers. Nothing is collected until you choose one of the options below.</p></div>
+          <button type="button" className="secondary-button" onClick={() => void requestLocation()} disabled={locationState === 'requesting'}><MapPin size={16} /> {locationState === 'requesting' ? 'Requesting permission…' : 'Use my device location'}</button>
+          <details><summary>Enter coordinates manually instead</summary><div className="manual-location-fields"><label htmlFor="manual-latitude">Latitude <input id="manual-latitude" inputMode="decimal" value={manualLatitude} onChange={(event) => { setManualLatitude(event.target.value); setPrivateLocation(null); setLocationState('idle'); }} placeholder="-90 to 90" /></label><label htmlFor="manual-longitude">Longitude <input id="manual-longitude" inputMode="decimal" value={manualLongitude} onChange={(event) => { setManualLongitude(event.target.value); setPrivateLocation(null); setLocationState('idle'); }} placeholder="-180 to 180" /></label><button type="button" className="ghost-button" onClick={useManualLocation}>Use these coordinates</button></div></details>
+          {locationState === 'denied' && <p role="status">Permission denied. You can try again in browser settings or enter coordinates manually.</p>}
+          {locationState === 'error' && <p role="status">Location unavailable or invalid. Try again or enter valid coordinates manually.</p>}
+          {locationState === 'ready' && privateLocation && <p role="status">Private location ready for this request. Coordinates are held in memory only until request creation.</p>}
+        </section>
         <div className="category-row"><span>Or choose a category</span><div className="category-chips">{categoryData.map(({ label, local, icon: Icon, color }) => <button key={label} className={`category-chip ${selectedCategory === label ? 'selected' : ''}`} onClick={() => chooseCategory(label)}><span className={`category-icon ${color}`}><Icon size={16} /></span><span>{label}</span><small>{local}</small></button>)}</div></div>
         {needsClarification && <div className="clarification-note" role="alert"><strong>Which kind of repair do you need?</strong><p>This description is unclear or points to more than one category. Choose a category below or add a detail before continuing.</p></div>}
         {hasTranscript && <div className="confirmation-panel"><div className="confirm-header"><div><span className="section-label"><Sparkles size={14} /> REQUEST SUMMARY</span><h3>Review and confirm</h3></div><span className="ai-badge">Suggestions only</span></div><div className="confirm-grid"><ConfirmField label="Category" value={job.trade} icon={<Wrench size={15} />} /><ConfirmField label="Issue" value={job.issue} icon={<MessageSquare size={15} />} /><ConfirmField label="Urgency" value={job.urgency} icon={<Clock3 size={15} />} accent="orange" /><ConfirmField label="Language" value={job.language} icon={<Languages size={15} />} /></div><div className="confirm-actions"><button className="ghost-button" onClick={() => showToast('Choose any category below to correct the suggestion')}><Settings2 size={16} /> Change category</button><button className="primary-button" onClick={publishRequest}>{t.publish} <ArrowRight size={17} /></button></div></div>}

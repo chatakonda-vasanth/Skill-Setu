@@ -516,3 +516,13 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(11, 111, 102
 .photo-review span, .photo-review small, .photo-review em { color: var(--muted, #667085); }
 .photo-review em { font-size: .75rem; }
 .form-status { display: block; margin-top: 8px; color: var(--muted, #667085); }
+.location-consent { display: grid; gap: 12px; margin-top: 18px; padding: 16px; border: 1px solid var(--line, #d9d5cc); border-radius: 14px; background: var(--paper, #fff); }
+.location-consent h3 { margin: 6px 0; font-size: 1rem; }
+.location-consent p { margin: 4px 0; color: var(--muted, #667085); font-size: .84rem; line-height: 1.5; }
+.location-consent details { border-top: 1px solid var(--line, #d9d5cc); padding-top: 10px; }
+.location-consent summary { color: var(--teal, #0b6f66); font-weight: 700; cursor: pointer; }
+.manual-location-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.manual-location-fields label { display: grid; gap: 5px; color: var(--muted, #667085); font-size: .8rem; font-weight: 700; }
+.manual-location-fields input { width: 100%; min-width: 0; border: 1px solid var(--line, #d9d5cc); border-radius: 9px; padding: 10px; background: var(--paper, #fff); color: var(--ink, #17212b); font: inherit; }
+.manual-location-fields button { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 520px) { .manual-location-fields { grid-template-columns: 1fr; } .manual-location-fields button { width: 100%; } }
