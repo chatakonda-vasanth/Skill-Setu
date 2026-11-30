@@ -74,7 +74,7 @@ export type SafetyAssessment = {
 const supportedLanguages = new Set<SupportedAiLanguage>(['en', 'te', 'hi', 'unknown']);
 const urgencyValues = new Set<JobUrgencyValue>(['routine', 'soon', 'urgent', 'emergency']);
 const safetyReasons = new Set<SafetyReason>(['gas', 'fire', 'electrical', 'structural']);
-const knownCategories = new Set(['Plumber', 'Electrician', 'Carpenter', 'Appliance technician']);
+const knownCategories = new Set(['Plumber', 'Electrician', 'Carpenter', 'Appliance technician', 'AC repair', 'Painter']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

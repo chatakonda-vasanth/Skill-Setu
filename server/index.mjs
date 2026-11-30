@@ -6,7 +6,8 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { aiFailure, supportedLanguage } from './contracts.mjs';
-import { extractJobWithLlm, transcribeWithSarvam } from './providers.mjs';
+import { classifyPhotoWithVision, extractJobWithLlm, transcribeWithSarvam } from './providers.mjs';
+import { validateImageInput } from './image.mjs';
 
 const execFileAsync = promisify(execFile);
 const root = process.cwd();
@@ -138,6 +139,12 @@ async function handleApi(req, res, env) {
     const result = await extractJobWithLlm({ text: body.text.trim(), language: body.language }, env);
     return json(res, result.status, result.body);
   }
+  if (req.url === '/api/ai/classify-photo') {
+    const image = validateImageInput(body);
+    if (!image.ok) { const failure = aiFailure('malformed', image.failure.message, false, image.failure.status); return json(res, failure.status, failure.body); }
+    const result = await classifyPhotoWithVision(image.data, env);
+    return json(res, result.status, result.body);
+  }
   return json(res, 404, { error: { code: 'not_found', message: 'Not found' } });
 }
 
@@ -153,7 +160,7 @@ export function createAppServer(env = process.env) {
   return createServer(async (req, res) => {
     try {
       if (req.method === 'GET' && req.url === '/health') return json(res, 200, { ok: true });
-      if (req.method === 'POST' && (req.url === '/api/ai/transcribe' || req.url === '/api/ai/extract-job')) return handleApi(req, res, env);
+      if (req.method === 'POST' && (req.url === '/api/ai/transcribe' || req.url === '/api/ai/extract-job' || req.url === '/api/ai/classify-photo')) return handleApi(req, res, env);
       if (req.method === 'GET') return serveStatic(req, res);
       return json(res, 405, { error: { code: 'method_not_allowed', message: 'Method not allowed' } });
     } catch { return json(res, 500, { error: { code: 'provider_error', message: 'Request failed safely. Retry or continue manually.' } }); }

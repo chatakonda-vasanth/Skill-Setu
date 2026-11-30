@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAppServer, validateAudioInput } from './index.mjs';
-import { extractJobWithLlm, transcribeWithSarvam } from './providers.mjs';
+import { validateImageInput } from './image.mjs';
+import { classifyPhotoWithVision, extractJobWithLlm, transcribeWithSarvam } from './providers.mjs';
 
 const validAudio = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0x00, 0x00, 0x00]).toString('base64');
+const validPng = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.from([0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.from([0, 0, 0, 1, 0, 0, 0, 1])]).toString('base64');
 const extraction = { serviceCategory: 'Plumber', problemDescription: 'A leaking kitchen tap', urgency: 'soon', schedule: { date: null, time: null, naturalLanguage: null }, missingFields: ['locality'], confidence: 0.82, needsConfirmation: true };
 
 function responseJson(payload, status = 200) { return new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json' } }); }
@@ -102,4 +104,21 @@ test('fails closed for production without auth and ignores spoofed forwarding he
     assert.equal(first.status, 503);
     assert.equal(second.status, 429);
   } finally { limitedServer.close(); }
+});
+
+test('validates image signatures and dimensions before vision processing', () => {
+  assert.equal(validateImageInput({ imageBase64: validPng, mimeType: 'image/png' }).ok, true);
+  assert.equal(validateImageInput({ imageBase64: Buffer.from('not an image').toString('base64'), mimeType: 'image/png' }).failure.status, 415);
+  assert.equal(validateImageInput({ imageBase64: validPng, mimeType: 'application/pdf' }).failure.status, 415);
+  assert.equal(validateImageInput({ imageBase64: 'A'.repeat(12_000_000), mimeType: 'image/png' }).failure.status, 413);
+});
+
+test('fails truthfully for missing and malformed vision provider responses', async () => {
+  const unavailable = await classifyPhotoWithVision({ imageBytes: Buffer.from('image'), mimeType: 'image/png' }, {});
+  assert.equal(unavailable.body.error.code, 'unavailable');
+  const restore = withFetch(async () => responseJson({ id: 'vision-test', choices: [{ message: { content: '{"candidateCategory":"Electrician"}' } }] }));
+  try {
+    const malformed = await classifyPhotoWithVision({ imageBytes: Buffer.from('image'), mimeType: 'image/png' }, { AI_VISION_API_KEY: 'test-key' });
+    assert.equal(malformed.body.error.code, 'malformed');
+  } finally { restore(); }
 });

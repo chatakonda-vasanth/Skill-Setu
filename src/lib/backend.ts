@@ -139,6 +139,42 @@ export async function uploadWorkerDocument(input: { workerId: string; documentTy
   return { data: { id: String(record.data.id), path: String(record.data.storage_path) }, error: null };
 }
 
+export async function verifyCustomerPhotoBucket(): Promise<BackendResult<true>> {
+  const client = clientOrError();
+  if (client.error) return { data: null, error: client.error };
+  const response = await client.data.storage.from('customer-photos').list('', { limit: 1 });
+  return response.error ? { data: null, error: new Error('Private customer photo storage is unavailable or not configured.') } : { data: true, error: null };
+}
+
+export async function uploadCustomerPhoto(file: File): Promise<BackendResult<{ path: string }>> {
+  const client = clientOrError();
+  if (client.error) return { data: null, error: client.error };
+  if (file.size > 8 * 1024 * 1024) return { data: null, error: new Error('Photo must be 8 MB or smaller.') };
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return { data: null, error: new Error('Use a JPG, PNG or WEBP image.') };
+  const session = await client.data.auth.getSession();
+  const userId = session.data.session?.user.id;
+  if (!userId) return { data: null, error: new Error('Sign in before uploading a customer photo.') };
+  const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.slice('image/'.length);
+  const path = `${userId}/${crypto.randomUUID()}.${extension}`;
+  const bucket = await verifyCustomerPhotoBucket();
+  if (bucket.error) return { data: null, error: bucket.error };
+  const upload = await client.data.storage.from('customer-photos').upload(path, file, { upsert: false, contentType: file.type });
+  if (upload.error) return { data: null, error: new Error('Photo upload failed. Nothing was saved.') };
+  const record = await client.data.from('customer_photos').insert({ customer_id: userId, storage_path: path, mime_type: file.type, byte_size: file.size }).select('storage_path').single();
+  if (record.error) { await client.data.storage.from('customer-photos').remove([path]); return { data: null, error: new Error('Photo metadata could not be saved. The upload was removed.') }; }
+  return { data: { path: String(record.data.storage_path) }, error: null };
+}
+
+export async function removeCustomerPhoto(path: string): Promise<BackendResult<null>> {
+  const client = clientOrError();
+  if (client.error) return { data: null, error: client.error };
+  const session = await client.data.auth.getSession();
+  const userId = session.data.session?.user.id;
+  if (!userId || !path.startsWith(`${userId}/`) || path.includes('..')) return { data: null, error: new Error('You may remove only your own customer photos.') };
+  const response = await client.data.storage.from('customer-photos').remove([path]);
+  return response.error ? { data: null, error: new Error('Photo cleanup failed.') } : { data: null, error: null };
+}
+
 export async function createPrivateDocumentUrl(path: string, expiresInSeconds = 300): Promise<BackendResult<string>> {
   const client = clientOrError();
   if (client.error) return { data: null, error: client.error };

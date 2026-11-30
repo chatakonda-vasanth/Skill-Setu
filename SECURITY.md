@@ -8,6 +8,13 @@ When the server boundary is configured, the browser captures mono microphone aud
 
 When the server boundary is not configured, the application does not claim AI transcription. It uses browser-native recognition when available and offers typed/manual entry when recognition is unavailable, offline or denied. These fallbacks are visible to the customer.
 
+## Phase 4 Step 4 photo boundary
+Photo selection supports camera/gallery input and up to three JPG, PNG or WEBP files, each no larger than 8 MB. The browser keeps only temporary object-URL previews; raw image bytes are not written to local storage. The server checks base64, MIME type, file signatures and parseable dimensions before any vision request. The vision route uses a bounded request body and provider timeout/retry boundary and returns only approved, non-diagnostic observations.
+
+Configured Supabase uploads use the private `customer-photos` bucket and an authenticated user-ID path prefix. Storage policies allow only the owning customer or an authorized admin to read/delete objects. The application verifies the bucket through the Supabase Storage boundary before upload and reports unavailable storage rather than claiming success. Abandoned metadata is marked with an expiry; a scheduled retention worker is still required to delete expired rows and objects.
+
+Image classification cannot certify safety, diagnose medical or hidden damage, infer unseen conditions, publish a job or assign a worker. Low-confidence or review-required results are shown as uncertain suggestions, remain editable, and require explicit customer confirmation before job creation.
+
 ## Untrusted AI output
 
 Transcripts, images and model responses are untrusted input. Provider responses pass through schema and business-rule validation before reaching the UI. Invalid, refused, incomplete, timed-out, rate-limited or malformed responses fail closed. AI output cannot publish a job, assign a worker, authorize payment or override deterministic safety rules. Customer confirmation remains required before publication.

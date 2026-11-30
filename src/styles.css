@@ -489,3 +489,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(11, 111, 102
 .auth-message { margin: 0; }
 .authenticated-role { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; }
 .authenticated-role button { border: 0; background: transparent; color: var(--teal, #0b6f66); font: inherit; font-weight: 700; cursor: pointer; }
+.photo-preview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.photo-preview-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; border: 1px solid var(--line, #d8dee8); background: var(--paper, #f3f5f8); }
+.photo-review { display: grid; gap: 4px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--purple-soft, #f0edfa); border: 1px solid rgba(120,100,167,.24); font-size: .86rem; }
+.photo-review span, .photo-review small, .photo-review em { color: var(--muted, #667085); }
+.photo-review em { font-size: .75rem; }
+.form-status { display: block; margin-top: 8px; color: var(--muted, #667085); }

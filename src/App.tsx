@@ -50,10 +50,11 @@ import { classifyIssue, createId, parseQuote, validateJobDraft } from './lib/dom
 import type { Language, PersistedState, ServiceJob } from './lib/domain';
 import { loadState, saveState } from './lib/persistence';
 import { browserSpeechRecognitionAvailable, audioRecordingAvailable, speakText, startAudioRecording, startBrowserSpeechRecognition } from './lib/speech';
-import { aiServerConfigured, requestTranscriptionBlob } from './lib/ai-client';
+import { aiServerConfigured, requestPhotoClassificationFile, requestTranscriptionBlob } from './lib/ai-client';
 import { languageCode } from './lib/ai';
+import type { PhotoClassification } from './lib/ai';
 import { backendStatus, supabaseConfigured } from './lib/supabase';
-import { acceptJob, cancelJob, createJob, getCurrentProfile, getSession, onAuthStateChange, signInWithOtp, signOut, subscribeToJob, submitQuote, verifyOtp } from './lib/backend';
+import { acceptJob, cancelJob, createJob, getCurrentProfile, getSession, onAuthStateChange, signInWithOtp, signOut, subscribeToJob, submitQuote, uploadCustomerPhoto, verifyOtp } from './lib/backend';
 import type { Profile } from './lib/backend';
 
 type Role = 'customer' | 'worker' | 'admin';
@@ -154,6 +155,10 @@ function App() {
   const [typedIssue, setTypedIssue] = useState(() => storedState.typedIssue);
   const [photoName, setPhotoName] = useState(() => storedState.activeJob?.photoName ?? '');
   const [photoError, setPhotoError] = useState('');
+  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
+  const [photoClassification, setPhotoClassification] = useState<PhotoClassification | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [showTypedFallback, setShowTypedFallback] = useState(false);
   const [reviewedWorkerIds, setReviewedWorkerIds] = useState(() => storedState.reviewedWorkerIds);
   const [toast, setToast] = useState('');
@@ -323,6 +328,10 @@ function App() {
       return;
     }
     if (supabaseConfigured) {
+      for (const file of photoFiles) {
+        const uploaded = await uploadCustomerPhoto(file);
+        if (uploaded.error) { showToast(`Photo upload unavailable: ${uploaded.error.message}`); return; }
+      }
       const remote = await createJob({ trade: job.trade, issue: job.issue, urgency: job.urgency, language, safetyFlag: false, safetyReasons: [], locality: job.locality });
       if (remote.error) { showToast(`Cloud save failed: ${remote.error.message}`); return; }
       setJob(remote.data);
@@ -366,8 +375,31 @@ function App() {
     setTypedIssue('');
     setPhotoName('');
     setPhotoError('');
+    setPhotoFiles([]);
+    setPhotoPreviews((current) => { current.forEach((url) => URL.revokeObjectURL(url)); return []; });
+    setPhotoClassification(null);
+    setPhotoBusy(false);
     setJob({ ...initialJob, id: createId(), createdAt: new Date().toISOString(), issue: '', status: 'draft' });
     setIsPublished(false);
+  };
+
+  const handlePhotoFiles = async (files: FileList | null) => {
+    const selected = Array.from(files ?? []);
+    if (selected.length === 0) return;
+    if (selected.length > 3) { setPhotoError('Choose up to three photos.'); return; }
+    const invalid = selected.find((file) => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024);
+    if (invalid) { setPhotoError('Use up to three JPG, PNG or WEBP photos, each 8 MB or smaller.'); return; }
+    setPhotoError('');
+    setPhotoFiles(selected);
+    setPhotoPreviews((current) => { current.forEach((url) => URL.revokeObjectURL(url)); return selected.map((file) => URL.createObjectURL(file)); });
+    setPhotoClassification(null);
+    setPhotoBusy(true);
+    const result = await requestPhotoClassificationFile(selected[0]);
+    setPhotoBusy(false);
+    if (result.error || !result.data) { setPhotoError(result.error?.message ?? 'Photo classification is unavailable. Choose a category and describe the issue manually.'); return; }
+    setPhotoClassification(result.data);
+    setJob((current) => ({ ...current, trade: result.data.candidateCategory, issue: result.data.observations.join('. '), classificationSource: 'manual', photoName: selected.map((file) => file.name).join(', ') }));
+    setPhotoName(selected.map((file) => file.name).join(', '));
   };
 
   const reviewWorker = (id: string) => {
@@ -434,7 +466,7 @@ function App() {
         </header>
 
         <div className="content-wrap">
-          {role === 'customer' && <CustomerView {...{ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, cancelRequest, resetDraft }} />}
+          {role === 'customer' && <CustomerView {...{ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, photoPreviews, photoClassification, photoBusy, handlePhotoFiles, cancelRequest, resetDraft }} />}
           {role === 'worker' && <WorkerView {...{ activeView, available, setAvailable, accepted, quote, setQuote, acceptWorkerJob, showToast }} />}
           {role === 'admin' && <AdminView {...{ activeView, showToast, reviewWorker }} />}
         </div>
@@ -483,7 +515,7 @@ function NavItem({ icon, label, active, onClick, badge }: { icon: ReactNode; lab
   return <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{badge && <em>{badge}</em>}</button>;
 }
 
-function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, cancelRequest, resetDraft }: any) {
+function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, photoError, photoPreviews, photoClassification, photoBusy, handlePhotoFiles, cancelRequest, resetDraft }: any) {
   if (activeView === 'safety') return <CustomerSafety onBack={() => resetDraft()} />;
   if (activeView === 'requests') return <CustomerRequests isPublished={isPublished} job={job} onNew={resetDraft} onCancel={cancelRequest} />;
   return <>
@@ -504,7 +536,7 @@ function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, s
         <div className="voice-hint"><Volume2 size={16} /><span>Try saying “Kitchen tap is leaking continuously”</span><span className="hint-lang">తెలుగు · हिंदी</span></div>
         {voiceState !== 'idle' && <div className={`voice-state ${voiceState}`} role="status"><span>{voiceState === 'listening' ? (aiServerConfigured() && audioRecordingAvailable() ? 'Recording… tap again to transcribe securely.' : 'Listening… keep speaking naturally.') : voiceState === 'processing' ? 'Transcribing securely…' : voiceState === 'offline' ? 'Offline: voice provider unavailable. Your typed draft still works.' : 'Voice unavailable right now. Your typed draft still works.'}</span>{voiceState !== 'listening' && voiceState !== 'processing' && <button className="ghost-button" onClick={() => void startVoiceCapture()}>Try again</button>}</div>}
         {(showTypedFallback || hasTranscript) && <div className="transcript-block"><div className="transcript-head"><div><span className="status-dot green" /> {hasTranscript ? 'DESCRIPTION READY' : 'TYPE YOUR ISSUE'} <span className="confidence">Local rules only</span></div><button onClick={() => setShowTypedFallback(!showTypedFallback)}><MessageSquare size={14} /> {showTypedFallback ? 'Hide' : 'Edit words'}</button></div><textarea aria-label="Issue description" value={typedIssue} onChange={(e) => setTypedIssue(e.target.value)} onBlur={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')} placeholder="Example: Kitchen tap is leaking continuously" rows={3} /><button className="ghost-button" onClick={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')}>Structure description</button></div>}
-        <div className="photo-input"><label htmlFor="issue-photo">Optional issue photo</label><input id="issue-photo" type="file" accept="image/*" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { setPhotoError('Photo must be 5 MB or smaller.'); setPhotoName(''); return; } setPhotoError(''); setPhotoName(file.name); setJob((current: ServiceJob) => ({ ...current, photoName: file.name })); }} /><small>{photoName ? `Selected locally: ${photoName}` : 'Photo classification is not connected; no image is uploaded.'}</small>{photoError && <span className="form-error">{photoError}</span>}</div>
+        <div className="photo-input"><label htmlFor="issue-photo">Optional issue photos</label><input id="issue-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple onChange={(e) => void handlePhotoFiles(e.target.files)} /><small>{photoName ? `${photoPreviews.length} photo${photoPreviews.length === 1 ? '' : 's'} selected. Images are not stored in local storage.` : 'Capture with camera or choose from your gallery. Up to three JPG, PNG or WEBP images.'}</small>{photoPreviews.length > 0 && <div className="photo-preview-grid" aria-label="Selected photo previews">{photoPreviews.map((src: string, index: number) => <img key={src} src={src} alt={`Selected issue photo ${index + 1}`} />)}</div>}{photoBusy && <span className="form-status" role="status">Checking the visible image securely…</span>}{photoClassification && <div className="photo-review" role="status"><strong>Assistive observation: {photoClassification.candidateCategory}</strong><span>{photoClassification.observations.join('. ')}</span><small>{photoClassification.confidence < 0.6 || photoClassification.needsHumanReview ? 'Uncertain — review and edit the category and description manually.' : 'Review this suggestion before confirming.'}</small><em>{photoClassification.disclaimer}</em></div>}{photoError && <span className="form-error">{photoError}</span>}</div>
         <div className="category-row"><span>Or choose a category</span><div className="category-chips">{categoryData.map(({ label, local, icon: Icon, color }) => <button key={label} className={`category-chip ${selectedCategory === label ? 'selected' : ''}`} onClick={() => chooseCategory(label)}><span className={`category-icon ${color}`}><Icon size={16} /></span><span>{label}</span><small>{local}</small></button>)}</div></div>
         {hasTranscript && <div className="confirmation-panel"><div className="confirm-header"><div><span className="section-label"><Sparkles size={14} /> AI SUMMARY</span><h3>Does this look right?</h3></div><span className="ai-badge">Assistive only</span></div><div className="confirm-grid"><ConfirmField label="Trade" value={job.trade} icon={<Wrench size={15} />} /><ConfirmField label="Issue" value={job.issue} icon={<MessageSquare size={15} />} /><ConfirmField label="Urgency" value={job.urgency} icon={<Clock3 size={15} />} accent="orange" /><ConfirmField label="Language" value={job.language} icon={<Languages size={15} />} /></div><div className="confirm-actions"><button className="ghost-button" onClick={() => showToast('You can always choose a trade manually')}><Settings2 size={16} /> Change details</button><button className="primary-button" onClick={publishRequest}>{t.publish} <ArrowRight size={17} /></button></div></div>}
       </div>

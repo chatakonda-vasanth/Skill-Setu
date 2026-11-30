@@ -1,5 +1,5 @@
-import type { AiFailure, AiResult, JobExtraction, TranscriptionResult } from './ai';
-import { unavailableAi, validateJobExtraction, validateTranscription } from './ai';
+import type { AiFailure, AiResult, JobExtraction, PhotoClassification, TranscriptionResult } from './ai';
+import { unavailableAi, validateJobExtraction, validatePhotoClassification, validateTranscription } from './ai';
 
 function providerFailure(code: AiFailure['code'], message: string, retryable: boolean): AiResult<never> {
   return { data: null, error: { code, message, retryable } };
@@ -36,6 +36,25 @@ export function requestJobExtraction(input: { text: string; language: 'en' | 'te
 
 export function requestTranscription(input: { audioBase64: string; mimeType: string; language: 'en' | 'te' | 'hi' }): Promise<AiResult<TranscriptionResult>> {
   return postJson('/api/ai/transcribe', input, validateTranscription);
+}
+
+export function requestPhotoClassification(input: { imageBase64: string; mimeType: string }): Promise<AiResult<PhotoClassification>> {
+  return postJson('/api/ai/classify-photo', input, validatePhotoClassification, 20_000);
+}
+
+export async function requestPhotoClassificationFile(file: File): Promise<AiResult<PhotoClassification>> {
+  if (!aiServerConfigured()) return unavailableAi('Photo classification is unavailable. Choose a category and describe the issue manually.');
+  const imageBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Image could not be prepared.'));
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      resolve(result.includes(',') ? result.slice(result.indexOf(',') + 1) : result);
+    };
+    reader.readAsDataURL(file);
+  }).catch(() => '');
+  if (!imageBase64) return providerFailure('malformed', 'Image could not be prepared. Choose a category and describe the issue manually.', false);
+  return requestPhotoClassification({ imageBase64, mimeType: file.type });
 }
 
 export async function requestTranscriptionBlob(blob: Blob, language: 'en' | 'te' | 'hi'): Promise<AiResult<TranscriptionResult>> {

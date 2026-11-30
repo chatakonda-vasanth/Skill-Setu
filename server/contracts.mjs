@@ -1,6 +1,7 @@
-const categories = new Set(['Plumber', 'Electrician', 'Carpenter', 'Appliance technician']);
+const categories = new Set(['Plumber', 'Electrician', 'Carpenter', 'Appliance technician', 'AC repair', 'Painter']);
 const urgencies = new Set(['routine', 'soon', 'urgent', 'emergency']);
 const languages = new Set(['en', 'te', 'hi']);
+const safetyReasons = new Set(['gas', 'fire', 'electrical', 'structural']);
 
 export function supportedLanguage(language) {
   return typeof language === 'string' && languages.has(language);
@@ -23,4 +24,10 @@ export function validateJobExtraction(value) {
 
 export function aiFailure(code, message, retryable = false, status = 503) {
   return { status, body: { data: null, error: { code, message, retryable } } };
+}
+
+export function validatePhotoClassification(value) {
+  const valid = categories.has(value?.candidateCategory) && Array.isArray(value?.observations) && value.observations.length <= 10 && value.observations.every((item) => typeof item === 'string' && item.trim().length >= 1 && item.length <= 240) && Array.isArray(value?.possibleHazards) && value.possibleHazards.length <= 10 && value.possibleHazards.every((item) => safetyReasons.has(item)) && typeof value?.confidence === 'number' && value.confidence >= 0 && value.confidence <= 1 && typeof value?.needsHumanReview === 'boolean' && value?.disclaimer === 'AI observations are not a definitive safety diagnosis.';
+  if (!valid) return { ok: false, message: 'Photo classification did not satisfy the safe observation contract.' };
+  return { ok: true, data: { candidateCategory: value.candidateCategory, observations: value.observations.map((item) => item.trim()), possibleHazards: value.possibleHazards, confidence: value.confidence, needsHumanReview: value.needsHumanReview, disclaimer: value.disclaimer, providerRequestId: typeof value.providerRequestId === 'string' ? value.providerRequestId : undefined } };
 }
