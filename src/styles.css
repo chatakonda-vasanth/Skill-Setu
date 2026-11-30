@@ -198,6 +198,27 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(11, 111, 102
 .muted { color: var(--muted); }
 .card-arrow { color: var(--muted); flex: 0 0 auto; }
 
+.clarification-note { margin-top: 14px; padding: 12px 14px; color: #855a20; background: #fff5df; border: 1px solid #ead5a7; border-radius: 9px; }
+.clarification-note strong { font-size: 12px; }
+.clarification-note p { margin: 5px 0 0; color: var(--muted-deep); font-size: 11px; line-height: 1.45; }
+.recommendation-section { margin-top: 28px; }
+.recommendation-heading { margin-bottom: 13px; }
+.recommendation-heading h2 { margin: 6px 0; font: 800 21px/1.1 Manrope, sans-serif; letter-spacing: -.045em; }
+.recommendation-heading p, .recommendation-empty, .preference-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.recommendation-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.recommendation-card { padding: 17px; }
+.recommendation-card-head { display: flex; align-items: center; gap: 10px; }
+.recommendation-card-head > div:nth-child(2) { min-width: 0; flex: 1; }
+.recommendation-card-head h3 { margin: 0; font: 800 14px Manrope, sans-serif; }
+.recommendation-card-head p { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+.recommendation-card-head > svg { color: var(--teal); flex: 0 0 auto; }
+.worker-experience { margin: 14px 0 7px; font-size: 11px; color: var(--muted-deep); }
+.recommendation-card ul { margin: 8px 0 10px; padding-left: 17px; color: var(--muted-deep); font-size: 11px; line-height: 1.6; }
+.no-rating-note { color: var(--muted); font-size: 10px; line-height: 1.45; min-height: 29px; }
+.recommendation-card button { width: 100%; margin-top: 3px; }
+.recommendation-card .selected-worker { color: var(--teal); }
+.preference-note { padding: 11px 13px; background: var(--teal-soft); border-radius: 8px; }
+
 .request-layout, .worker-console-grid, .admin-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(245px, .72fr); gap: 18px; align-items: start; }
 .active-request { padding: 24px; }
 .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 7px; font-size: 10px; font-weight: 800; white-space: nowrap; }
@@ -423,7 +444,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(11, 111, 102
   .confirm-actions button { width: 100%; }
   .side-stack { grid-template-columns: 1fr; }
   .worker-grid { grid-template-columns: 1fr; }
-  .worker-grid .worker-card:last-child { display: flex; }
+  .recommendation-grid { grid-template-columns: 1fr; }
   .section-heading { margin-top: 28px; align-items: flex-start; flex-direction: column; gap: 7px; }
   .section-heading .text-button { margin-left: 0; }
   .request-layout, .worker-console-grid, .admin-grid { grid-template-columns: 1fr; }

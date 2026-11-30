@@ -1,6 +1,8 @@
 import type { AuthChangeEvent, RealtimeChannel, Session, SupabaseClient } from '@supabase/supabase-js';
 import type { Language, ServiceJob } from './domain';
 import { supabase } from './supabase';
+import { buildWorkerRecommendations } from './recommendations';
+import type { WorkerRecommendation } from './recommendations';
 
 export type AppRole = 'customer' | 'worker' | 'admin';
 
@@ -212,12 +214,22 @@ export async function reviewWorkerDocument(documentId: string, status: 'approved
   return result(null, response.error);
 }
 
-export async function findMatchingWorkers(jobId: string, radiusKm?: number): Promise<BackendResult<Array<{ workerId: string; distanceKm: number }>>> {
+export async function findMatchingWorkers(jobId: string, requestedCategory: string, radiusKm?: number): Promise<BackendResult<WorkerRecommendation[]>> {
   const client = clientOrError();
   if (client.error) return { data: null, error: client.error };
+  if (!/^[0-9a-f-]{36}$/i.test(jobId)) return { data: null, error: new Error('The job identifier is invalid.') };
   const response = await client.data.rpc('find_matching_workers', { p_job_id: jobId, p_radius_km: radiusKm ?? null });
   if (response.error) return { data: null, error: new Error(response.error.message) };
-  return { data: (response.data ?? []).map((row: { worker_id: string; distance_km: number }) => ({ workerId: row.worker_id, distanceKm: row.distance_km })), error: null };
+  return { data: buildWorkerRecommendations(response.data, requestedCategory), error: null };
+}
+
+export async function selectRecommendedWorker(jobId: string, workerId: string): Promise<BackendResult<true>> {
+  const client = clientOrError();
+  if (client.error) return { data: null, error: client.error };
+  if (!/^[0-9a-f-]{36}$/i.test(jobId) || !/^[0-9a-f-]{36}$/i.test(workerId)) return { data: null, error: new Error('The job or worker identifier is invalid.') };
+  const response = await client.data.rpc('select_recommended_worker', { p_job_id: jobId, p_worker_id: workerId });
+  if (response.error) return { data: null, error: new Error(response.error.message) };
+  return response.data === true ? { data: true, error: null } : { data: null, error: new Error('Worker preference was not saved.') };
 }
 
 export async function enqueueNotification(input: { recipientId: string; jobId: string; channel: 'sms' | 'ivr' | 'in_app'; templateKey: string; payload: Record<string, unknown>; idempotencyKey: string }): Promise<BackendResult<{ id: string; status: string }>> {

@@ -9,6 +9,7 @@ describe('Skill Setu shell', () => {
     render(<App />);
     expect(screen.getByText('What needs fixing?')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /speak your problem/i })).toBeInTheDocument();
-    expect(screen.getByText(/nearby & verified/i)).toBeInTheDocument();
+    expect(screen.getByText('Or choose a category')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /plumbing|electrical|ac repair|carpentry|painting|appliance repair/i }).length).toBeGreaterThanOrEqual(6);
   });
 });

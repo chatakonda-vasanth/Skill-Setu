@@ -48,7 +48,7 @@ export async function transcribeWithSarvam(input, env = process.env) {
 const extractionSchema = {
   type: 'object', additionalProperties: false,
   properties: {
-    serviceCategory: { type: 'string', enum: ['Plumber', 'Electrician', 'Carpenter', 'Appliance technician'] },
+    serviceCategory: { type: 'string', enum: ['Plumbing', 'Electrical', 'AC repair', 'Carpentry', 'Painting', 'Appliance repair'] },
     problemDescription: { type: 'string' },
     urgency: { type: 'string', enum: ['routine', 'soon', 'urgent', 'emergency'] },
     schedule: { type: ['object', 'null'], additionalProperties: false, properties: { date: { type: ['string', 'null'] }, time: { type: ['string', 'null'] }, naturalLanguage: { type: ['string', 'null'] } }, required: ['date', 'time', 'naturalLanguage'] },
@@ -90,7 +90,7 @@ export async function extractJobWithLlm(input, env = process.env) {
 const photoSchema = {
   type: 'object', additionalProperties: false,
   properties: {
-    candidateCategory: { type: 'string', enum: ['Plumber', 'Electrician', 'Carpenter', 'Appliance technician', 'AC repair', 'Painter'] },
+    candidateCategory: { type: 'string', enum: ['Plumbing', 'Electrical', 'AC repair', 'Carpentry', 'Painting', 'Appliance repair'] },
     observations: { type: 'array', items: { type: 'string' }, maxItems: 10 },
     possibleHazards: { type: 'array', items: { type: 'string', enum: ['gas', 'fire', 'electrical', 'structural'] }, maxItems: 10 },
     confidence: { type: 'number', minimum: 0, maximum: 1 },

@@ -24,6 +24,12 @@ describe('Phase 4 AI contracts', () => {
     const result = validateJobExtraction({ serviceCategory: 'Doctor', problemDescription: 'A leaking tap in the kitchen', urgency: 'soon', missingFields: [], confidence: 0.8, needsConfirmation: true });
     expect(result.data).toBeNull();
   });
+  it('normalizes a legacy worker-trade label and accepts a canonical photo category', () => {
+    const extraction = validateJobExtraction({ serviceCategory: 'Appliance technician', problemDescription: 'Washing machine will not drain', urgency: 'soon', missingFields: [], confidence: 0.7, needsConfirmation: true });
+    expect(extraction.data?.serviceCategory).toBe('Appliance repair');
+    const photo = validatePhotoClassification({ candidateCategory: 'Painting', observations: ['Paint is peeling'], possibleHazards: [], confidence: 0.7, needsHumanReview: false, disclaimer: 'AI observations are not a definitive safety diagnosis.' });
+    expect(photo.data?.candidateCategory).toBe('Painting');
+  });
 
   it('requires the non-diagnostic photo disclaimer', () => {
     const result = validatePhotoClassification({ candidateCategory: 'Electrician', observations: ['A damaged cable is visible'], possibleHazards: ['electrical'], confidence: 0.61, needsHumanReview: true, disclaimer: 'This is a diagnosis.' });

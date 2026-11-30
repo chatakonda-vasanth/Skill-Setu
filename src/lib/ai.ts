@@ -1,4 +1,5 @@
 import type { Language, SafetyReason } from './domain';
+import { parseServiceCategory } from './categories';
 
 export type AiFailureCode = 'unavailable' | 'offline' | 'timeout' | 'rate_limited' | 'refused' | 'malformed' | 'provider_error';
 
@@ -74,7 +75,6 @@ export type SafetyAssessment = {
 const supportedLanguages = new Set<SupportedAiLanguage>(['en', 'te', 'hi', 'unknown']);
 const urgencyValues = new Set<JobUrgencyValue>(['routine', 'soon', 'urgent', 'emergency']);
 const safetyReasons = new Set<SafetyReason>(['gas', 'fire', 'electrical', 'structural']);
-const knownCategories = new Set(['Plumber', 'Electrician', 'Carpenter', 'Appliance technician', 'AC repair', 'Painter']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -104,14 +104,17 @@ export function validateJobExtraction(value: unknown): AiResult<JobExtraction> {
   if (!isRecord(value) || !boundedString(value.serviceCategory, 1, 80) || !boundedString(value.problemDescription, 8, 500) || typeof value.urgency !== 'string' || !urgencyValues.has(value.urgency as JobUrgencyValue) || !stringArray(value.missingFields, 10, 80) || !confidence(value.confidence) || value.needsConfirmation !== true) {
     return malformed('The AI extraction did not satisfy the required review schema.');
   }
-  if (!knownCategories.has(value.serviceCategory.trim())) return malformed('The AI returned an unsupported service category.');
+  const category = parseServiceCategory(value.serviceCategory);
+  if (!category) return malformed('The AI returned an unsupported service category.');
   if (value.schedule !== undefined && (!isRecord(value.schedule) || Object.values(value.schedule).some((item) => item !== undefined && typeof item !== 'string' || typeof item === 'string' && item.length > 120))) return malformed('The AI returned an invalid schedule.');
-  return { data: { serviceCategory: value.serviceCategory.trim(), problemDescription: value.problemDescription.trim(), urgency: value.urgency as JobUrgencyValue, schedule: value.schedule as JobExtraction['schedule'], missingFields: value.missingFields.map((item) => item.trim()), confidence: value.confidence, needsConfirmation: true, providerRequestId: typeof value.providerRequestId === 'string' ? value.providerRequestId : undefined }, error: null };
+  return { data: { serviceCategory: category, problemDescription: value.problemDescription.trim(), urgency: value.urgency as JobUrgencyValue, schedule: value.schedule as JobExtraction['schedule'], missingFields: value.missingFields.map((item) => item.trim()), confidence: value.confidence, needsConfirmation: true, providerRequestId: typeof value.providerRequestId === 'string' ? value.providerRequestId : undefined }, error: null };
 }
 
 export function validatePhotoClassification(value: unknown): AiResult<PhotoClassification> {
   if (!isRecord(value) || !boundedString(value.candidateCategory, 1, 80) || !stringArray(value.observations, 10, 240) || !Array.isArray(value.possibleHazards) || value.possibleHazards.length > 10 || !value.possibleHazards.every((item) => typeof item === 'string' && safetyReasons.has(item as SafetyReason)) || !confidence(value.confidence) || typeof value.needsHumanReview !== 'boolean' || value.disclaimer !== 'AI observations are not a definitive safety diagnosis.') return malformed('The photo classifier returned an invalid or unsafe result.');
-  return { data: { candidateCategory: value.candidateCategory.trim(), observations: value.observations.map((item) => item.trim()), possibleHazards: value.possibleHazards as SafetyReason[], confidence: value.confidence, needsHumanReview: value.needsHumanReview, disclaimer: value.disclaimer, providerRequestId: typeof value.providerRequestId === 'string' ? value.providerRequestId : undefined }, error: null };
+  const category = parseServiceCategory(value.candidateCategory);
+  if (!category) return malformed('The photo classifier returned an unsupported service category.');
+  return { data: { candidateCategory: category, observations: value.observations.map((item) => item.trim()), possibleHazards: value.possibleHazards as SafetyReason[], confidence: value.confidence, needsHumanReview: value.needsHumanReview, disclaimer: value.disclaimer, providerRequestId: typeof value.providerRequestId === 'string' ? value.providerRequestId : undefined }, error: null };
 }
 
 export function validateAssistantResponse(value: unknown): AiResult<AssistantResponse> {

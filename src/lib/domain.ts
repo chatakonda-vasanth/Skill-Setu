@@ -1,3 +1,6 @@
+import { categoryKeywords, parseServiceCategory } from './categories';
+import type { ServiceCategory } from './categories';
+
 export type Language = 'EN' | 'TE' | 'HI';
 export type JobUrgency = 'Normal' | 'High';
 export type JobStatus = 'draft' | 'searching' | 'matched' | 'accepted' | 'in_progress' | 'completed' | 'cancelled' | 'safety_escalated';
@@ -17,7 +20,7 @@ export type ServiceJob = {
   safetyReasons: SafetyReason[];
   locality: string;
   inputSource: InputSource;
-  classificationSource: 'local-rules' | 'manual';
+  classificationSource: 'local-rules' | 'ai-suggestion' | 'manual';
   photoName?: string;
 };
 
@@ -37,21 +40,16 @@ export type PersistedState = {
 };
 
 export type Classification = {
-  trade: string;
+  trade: ServiceCategory;
   issue: string;
   urgency: JobUrgency;
   safetyFlag: boolean;
   safetyReasons: SafetyReason[];
   confidence: number;
   classificationSource: 'local-rules';
+  needsClarification: boolean;
+  clarificationQuestion?: string;
 };
-
-const tradeKeywords: Array<{ trade: string; words: string[] }> = [
-  { trade: 'Plumber', words: ['tap', 'leak', 'water', 'pipe', 'toilet', 'sink', 'नल', 'पानी', 'पाइप', 'నీరు', 'కుళాయి', 'లీక్'] },
-  { trade: 'Electrician', words: ['switch', 'wire', 'socket', 'power', 'current', 'spark', 'electric', 'करंट', 'बिजली', 'स्विच', 'విద్యుత్', 'స్విచ్', 'వైర్'] },
-  { trade: 'Carpenter', words: ['door', 'wood', 'cupboard', 'hinge', 'furniture', 'दरवाज़ा', 'लकड़ी', 'दरवाजा', 'తలుపు', 'చెక్క'] },
-  { trade: 'Appliance technician', words: ['fridge', 'washing machine', 'mixer', 'ac', 'fan', 'appliance', 'मशीन', 'फ्रिज', 'फैन', 'ఫ్రిజ్', 'వాషింగ్'] },
-];
 
 const safetyKeywords: Array<{ reason: SafetyReason; words: string[] }> = [
   { reason: 'gas', words: ['gas', 'fumes', 'smell of gas', 'గ్యాస్', 'గ్యాస్ వాసన', 'गैस', 'गैस की गंध'] },
@@ -65,15 +63,27 @@ export function createId(prefix = 'job'): string {
   return `${prefix}_${random}`;
 }
 
-export function classifyIssue(input: string, selectedTrade = 'Plumber'): Classification {
+export function classifyIssue(input: string, selectedTrade = 'Plumbing'): Classification {
   const issue = input.trim().replace(/\s+/g, ' ');
   const normalized = issue.toLocaleLowerCase();
-  const matchedTrade = tradeKeywords.find(({ words }) => words.some((word) => normalized.includes(word.toLocaleLowerCase())))?.trade ?? selectedTrade;
+  const selected = parseServiceCategory(selectedTrade) ?? 'Plumbing';
+  const categoryScores = new Map<ServiceCategory, number>();
+  for (const category of ['Plumbing', 'Electrical', 'AC repair', 'Carpentry', 'Painting', 'Appliance repair'] as const) {
+    const count = categoryKeywords(category).filter((word) => {
+      const keyword = word.toLocaleLowerCase();
+      return /[a-z]/i.test(keyword) ? new RegExp(`(^|[^a-z0-9])${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`, 'i').test(normalized) : normalized.includes(keyword);
+    }).length;
+    if (count) categoryScores.set(category, count);
+  }
+  const highestScore = Math.max(0, ...categoryScores.values());
+  const leaders = [...categoryScores].filter(([, score]) => score === highestScore).map(([category]) => category);
+  const needsClarification = highestScore === 0 || categoryScores.size > 1 || leaders.length > 1;
+  const matchedTrade = needsClarification ? selected : leaders[0];
   const safetyReasons = safetyKeywords.filter(({ words }) => words.some((word) => normalized.includes(word.toLocaleLowerCase()))).map(({ reason }) => reason);
   const safetyFlag = safetyReasons.length > 0;
   const urgency: JobUrgency = safetyFlag || /urgent|immediately|now|leak|sparking|fire|gas|తక్షణం|అత్యవసరం|तुरंत|जरूरी/i.test(issue) ? 'High' : 'Normal';
-  const confidence = matchedTrade === selectedTrade ? 0.78 : 0.68;
-  return { trade: matchedTrade, issue, urgency, safetyFlag, safetyReasons, confidence, classificationSource: 'local-rules' };
+  const confidence = needsClarification ? 0.35 : Math.min(0.95, 0.65 + highestScore * 0.1);
+  return { trade: matchedTrade, issue, urgency, safetyFlag, safetyReasons, confidence, classificationSource: 'local-rules', needsClarification, clarificationQuestion: needsClarification ? 'Which kind of repair do you need? Choose a category or add one more detail.' : undefined };
 }
 
 export function validateJobDraft(input: { issue: string; trade: string; photoName?: string }): string[] {
@@ -81,7 +91,7 @@ export function validateJobDraft(input: { issue: string; trade: string; photoNam
   const issue = input.issue.trim();
   if (issue.length < 8) errors.push('Describe the problem in at least 8 characters.');
   if (issue.length > 500) errors.push('Keep the problem description under 500 characters.');
-  if (!input.trade.trim()) errors.push('Choose a service category.');
+  if (!parseServiceCategory(input.trade)) errors.push('Choose one of the supported service categories.');
   if (input.photoName && !/\.(jpe?g|png|webp|heic)$/i.test(input.photoName)) errors.push('Attach a JPG, PNG, WEBP or HEIC image.');
   return errors;
 }

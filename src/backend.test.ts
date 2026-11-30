@@ -28,7 +28,7 @@ describe('Supabase backend boundary', () => {
 
   it('does not present local data as OTP or matching success', async () => {
     expect((await signInWithOtp('+919876543210')).error?.message).toMatch(/Supabase is not configured/);
-    expect((await findMatchingWorkers('not-a-live-job')).error?.message).toMatch(/Supabase is not configured/);
+    expect((await findMatchingWorkers('not-a-live-job', 'Plumbing')).error?.message).toMatch(/Supabase is not configured/);
   });
 
   it('fails closed before accepting a document upload in local mode', async () => {
