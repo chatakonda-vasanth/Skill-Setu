@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@9.15.0",
+  "pnpm": {
+    "overrides": {
+      "cross-spawn": "7.1.1"
+    }
+  },
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
@@ -15,7 +20,9 @@
     "test:smoke": "node scripts/smoke.mjs",
     "test:migrations": "node scripts/validate-migrations.mjs",
     "test:a11y": "vitest run src/a11y.test.tsx",
-    "test:server": "node --test server/*.test.mjs"
+    "test:server": "node --test server/*.test.mjs",
+    "test:dependency-security": "node scripts/check-cross-spawn-security.mjs",
+    "test:integration:step53": "node scripts/test-step53-supabase.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
