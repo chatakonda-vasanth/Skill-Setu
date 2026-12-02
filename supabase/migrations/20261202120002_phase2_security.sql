@@ -1,4 +1,4 @@
--- Phase 2 security and lifecycle hardening. Apply after 001_skillsetu_core.sql.
+-- Phase 2 security and lifecycle hardening. Apply after 20261202120001_skillsetu_core.sql.
 
 -- New accounts are always customers. Worker/admin promotion is an administrative operation.
 drop policy if exists profiles_self_insert on public.profiles;
@@ -111,12 +111,16 @@ begin
 end;
 $$;
 
-revoke all on function public.cancel_job(uuid) from public;
+revoke all on function public.cancel_job(uuid) FROM PUBLIC, anon, authenticated;
 grant execute on function public.cancel_job(uuid) to authenticated;
-revoke all on function public.submit_job_quote(uuid, numeric) from public;
+revoke all on function public.submit_job_quote(uuid, numeric) FROM PUBLIC, anon, authenticated;
 grant execute on function public.submit_job_quote(uuid, numeric) to authenticated;
-revoke all on function public.accept_job(uuid, uuid) from public;
+revoke all on function public.accept_job(uuid, uuid) FROM PUBLIC, anon, authenticated;
 grant execute on function public.accept_job(uuid, uuid) to authenticated;
 
 -- Direct worker updates would bypass the atomic acceptance function.
 drop policy if exists jobs_assigned_worker_update on public.jobs;
+
+-- Trigger entry points are not callable directly by API roles.
+revoke all on function public.validate_job_transition() FROM PUBLIC, anon, authenticated;
+revoke all on function public.record_job_status_history() FROM PUBLIC, anon, authenticated;

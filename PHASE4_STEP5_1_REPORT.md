@@ -12,7 +12,7 @@ Coordinates remain in component state only. They are excluded from `saveState`, 
 
 ## Transaction, retry and RLS design
 
-Migration `007_phase4_step5_1_private_job_location.sql` replaces the previous 005 RPC signature so that callers cannot create a job through the photo RPC without a location. It requires an authenticated profile with `role = 'customer'`, validates latitude/longitude bounds, and uses the unique `(customer_id, client_request_id)` index from migration 005 with `ON CONFLICT` to resolve retries/concurrent duplicate IDs to one job. In the same database transaction it upserts one `job_private_locations` row per job, leaves `exact_address` null, associates only owned photos, and writes a metadata-only audit record. It hardcodes “Private service area” in the public job row instead of trusting caller-supplied locality text. A failure in location or photo association raises an exception and rolls back the job and all associated writes. The RPC returns the ordinary `jobs` row, not geography coordinates.
+Migration `20261202120007_phase4_step5_1_private_job_location.sql` replaces the previous 005 RPC signature so that callers cannot create a job through the photo RPC without a location. It requires an authenticated profile with `role = 'customer'`, validates latitude/longitude bounds, and uses the unique `(customer_id, client_request_id)` index from migration 005 with `ON CONFLICT` to resolve retries/concurrent duplicate IDs to one job. In the same database transaction it upserts one `job_private_locations` row per job, leaves `exact_address` null, associates only owned photos, and writes a metadata-only audit record. It hardcodes “Private service area” in the public job row instead of trusting caller-supplied locality text. A failure in location or photo association raises an exception and rolls back the job and all associated writes. The RPC returns the ordinary `jobs` row, not geography coordinates.
 
 Existing Phase 3 RLS on `job_private_locations` permits private-row reads to the owning customer/admin and owner writes; workers do not receive direct access to the location row. Existing Step 5 PostGIS matching remains the recommendation path: static review covers category aliases, currently verified/unexpired workers, availability, safety exclusion, minimum of job/request/worker service radii, nearest-first ranking, rounded approximate distance, and limited response fields. Adapter tests exercise filtering, ordering and exact-address exclusion. Worker choice remains non-binding; no assignment is created automatically. These are code/static/mocked checks only, not live database execution.
 
@@ -24,7 +24,7 @@ Unit/UI coverage was added for device-location success, denied permission, unava
 
 ## Files changed
 
-`src/App.tsx`, `src/lib/backend.ts`, `src/lib/location.ts`, `src/lib/request-id.ts`, `src/location.test.ts`, `src/request-id.test.ts`, `src/backend.test.ts`, `src/App.test.tsx`, `src/styles.css`, `scripts/validate-migrations.mjs`, `supabase/migrations/007_phase4_step5_1_private_job_location.sql`, `README.md`, `SECURITY.md`, and `TODO.md`.
+`src/App.tsx`, `src/lib/backend.ts`, `src/lib/location.ts`, `src/lib/request-id.ts`, `src/location.test.ts`, `src/request-id.test.ts`, `src/backend.test.ts`, `src/App.test.tsx`, `src/styles.css`, `scripts/validate-migrations.mjs`, `supabase/migrations/20261202120007_phase4_step5_1_private_job_location.sql`, `README.md`, `SECURITY.md`, and `TODO.md`.
 
 ## Remaining validation
 

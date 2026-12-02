@@ -1,4 +1,4 @@
--- Phase 4 Step 4.1 photo lifecycle hardening. Apply after 004_phase4_customer_photos.sql.
+-- Phase 4 Step 4.1 photo lifecycle hardening. Apply after 20261202120004_phase4_customer_photos.sql.
 
 alter table public.jobs add column if not exists client_request_id uuid;
 create unique index if not exists jobs_customer_client_request_idx on public.jobs(customer_id, client_request_id) where client_request_id is not null;
@@ -58,7 +58,7 @@ begin
 end;
 $$;
 
-revoke all on function public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[]) from public;
+revoke all on function public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[]) FROM PUBLIC, anon, authenticated;
 grant execute on function public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[]) to authenticated;
 
 create or replace function public.claim_expired_customer_photos(p_limit integer default 50)
@@ -125,7 +125,7 @@ begin
 end;
 $$;
 
-revoke all on function public.claim_expired_customer_photos(integer) from public;
+revoke all on function public.claim_expired_customer_photos(integer) FROM PUBLIC, anon, authenticated;
 grant execute on function public.claim_expired_customer_photos(integer) to authenticated;
-revoke all on function public.finalize_customer_photo_cleanup(uuid, boolean) from public;
+revoke all on function public.finalize_customer_photo_cleanup(uuid, boolean) FROM PUBLIC, anon, authenticated;
 grant execute on function public.finalize_customer_photo_cleanup(uuid, boolean) to authenticated;

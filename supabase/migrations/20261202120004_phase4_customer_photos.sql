@@ -1,4 +1,4 @@
--- Phase 4 Step 4 private customer photo storage. Apply after 003_phase3_marketplace.sql.
+-- Phase 4 Step 4 private customer photo storage. Apply after 20261202120003_phase3_marketplace.sql.
 
 create table if not exists public.customer_photos (
   id uuid primary key default gen_random_uuid(),
@@ -32,3 +32,7 @@ drop policy if exists customer_photos_storage_delete on storage.objects;
 create policy customer_photos_storage_delete on storage.objects for delete using (bucket_id = 'customer-photos' and ((storage.foldername(name))[1] = auth.uid()::text or public.is_admin()));
 
 -- A scheduled retention worker should delete abandoned rows and objects after expires_at.
+
+-- Explicit metadata ACL; Storage object access is governed separately by Storage RLS.
+revoke all on table public.customer_photos from public, anon, authenticated;
+grant select, insert, update, delete on table public.customer_photos to authenticated;

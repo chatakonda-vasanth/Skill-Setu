@@ -1,4 +1,4 @@
--- Phase 4 Step 5: transparent recommendations. Apply after 005_phase4_1_photo_lifecycle.sql.
+-- Phase 4 Step 5: transparent recommendations. Apply after 20261202120005_phase4_1_photo_lifecycle.sql.
 -- Reuses the Phase 3 PostGIS RPC. Results contain no coordinates, exact addresses, phone numbers or ratings.
 DROP FUNCTION IF EXISTS public.find_matching_workers(uuid, numeric);
 CREATE FUNCTION public.find_matching_workers(p_job_id uuid, p_radius_km numeric DEFAULT NULL)
@@ -20,7 +20,7 @@ AS $$
          p.display_name,
          w.trade,
          w.experience_years,
-         round((st_distance(w.work_location, l.location) / 1000.0)::numeric, 2),
+         round((extensions.st_distance(w.work_location, l.location) / 1000.0)::numeric, 2),
          w.verification_status,
          w.is_available,
          w.service_radius_km
@@ -51,15 +51,15 @@ AS $$
     AND j.status = 'searching'
     AND NOT j.safety_flag
     AND (j.customer_id = auth.uid() OR public.is_admin())
-    AND st_dwithin(
+    AND extensions.st_dwithin(
       w.work_location,
       l.location,
       greatest(0, least(coalesce(p_radius_km, j.matching_radius_km), j.matching_radius_km, w.service_radius_km)) * 1000
     )
-  ORDER BY st_distance(w.work_location, l.location), w.user_id
+  ORDER BY extensions.st_distance(w.work_location, l.location), w.user_id
   LIMIT 50;
 $$;
-REVOKE ALL ON FUNCTION public.find_matching_workers(uuid, numeric) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.find_matching_workers(uuid, numeric) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.find_matching_workers(uuid, numeric) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.is_worker_eligible_for_job(p_job_id uuid)
@@ -94,10 +94,10 @@ AS $$
       AND w.is_available AND w.verification_status = 'verified'
       AND (w.verification_expires_at IS NULL OR w.verification_expires_at > now())
       AND w.work_location IS NOT NULL
-      AND st_dwithin(w.work_location, l.location, least(j.matching_radius_km, w.service_radius_km) * 1000)
+      AND extensions.st_dwithin(w.work_location, l.location, least(j.matching_radius_km, w.service_radius_km) * 1000)
   );
 $$;
-REVOKE ALL ON FUNCTION public.is_worker_eligible_for_job(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_worker_eligible_for_job(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.is_worker_eligible_for_job(uuid) TO authenticated;
 DROP POLICY IF EXISTS jobs_verified_worker_read ON public.jobs;
 CREATE POLICY jobs_verified_worker_read ON public.jobs FOR SELECT USING (
@@ -115,7 +115,7 @@ CREATE INDEX IF NOT EXISTS job_worker_preferences_worker_idx ON public.job_worke
 ALTER TABLE public.job_worker_preferences ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS job_worker_preferences_participant_read ON public.job_worker_preferences;
 CREATE POLICY job_worker_preferences_participant_read ON public.job_worker_preferences FOR SELECT USING (customer_id = auth.uid() OR worker_id = auth.uid() OR public.is_admin());
-REVOKE ALL ON public.job_worker_preferences FROM PUBLIC, anon;
+REVOKE ALL ON TABLE public.job_worker_preferences FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.job_worker_preferences TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.select_recommended_worker(p_job_id uuid, p_worker_id uuid)
@@ -140,7 +140,7 @@ BEGIN
   RETURN true;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.select_recommended_worker(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.select_recommended_worker(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.select_recommended_worker(uuid, uuid) TO authenticated;
 
 -- After a customer makes a preference, only that worker may quote; customer acceptance remains a separate step.
@@ -169,5 +169,5 @@ BEGIN
   RETURN inserted_quote;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.submit_job_quote(uuid, numeric) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.submit_job_quote(uuid, numeric) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_job_quote(uuid, numeric) TO authenticated;

@@ -27,7 +27,7 @@ Implemented only Phase 4 Step 4 on `phase-4/ai-powered-intelligence`. Phase 4 St
 
 ## Storage implementation
 
-Migration `004_phase4_customer_photos.sql` creates:
+Migration `20261202120004_phase4_customer_photos.sql` creates:
 
 - Private `customer-photos` bucket.
 - `customer_photos` metadata table.
@@ -103,8 +103,8 @@ The production build still emits non-fatal third-party `lucide-react` module-dir
 - `src/lib/ai.ts`
 - `src/lib/backend.ts`
 - `src/styles.css`
-- `supabase/migrations/004_phase4_customer_photos.sql`
-- `supabase/migrations/005_phase4_1_photo_lifecycle.sql`
+- `supabase/migrations/20261202120004_phase4_customer_photos.sql`
+- `supabase/migrations/20261202120005_phase4_1_photo_lifecycle.sql`
 
 ## Delivery status
 

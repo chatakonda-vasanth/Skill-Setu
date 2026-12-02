@@ -26,7 +26,7 @@ The existing untracked `PHASE4_STEP5_2_STATIC_AUDIT.md` was preserved unchanged.
 
 ## Files changed
 
-- `supabase/migrations/008_phase4_step5_3_security_remediation.sql` — additive SQL remediation. Historical migrations 001–007 were not edited.
+- `supabase/migrations/20261202120008_phase4_step5_3_security_remediation.sql` — additive SQL remediation. Historical migrations 001–007 were not edited.
 - `scripts/validate-migrations.mjs` — static contracts for address transfer ordering, document/photo controls, cleanup filtering, idempotency and replay rules, shared row locks, grants/search paths, and PostGIS discovery.
 - `scripts/test-step53-supabase.mjs` — opt-in tests using only authenticated user JWTs and the project anon key; no service-role key is read or required. It refuses to send requests unless `STEP53_ENVIRONMENT=staging` and the exact explicit non-production confirmation are supplied. Set `STEP53_RUN_MUTATING_RPC_TESTS=1` to enable synthetic job creation/concurrency checks; this may leave a cancelled synthetic job in staging and must not be enabled against production.
 - `package.json` — adds `pnpm test:integration:step53`.

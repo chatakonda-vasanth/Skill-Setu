@@ -1,6 +1,16 @@
 -- Skill Setu core schema. Apply with Supabase CLI after reviewing for the pilot.
-create extension if not exists pgcrypto;
-create extension if not exists postgis;
+create extension if not exists pgcrypto with schema extensions;
+create extension if not exists postgis with schema extensions;
+
+do $$ begin
+  if not exists (
+    select 1 from pg_extension e
+    join pg_namespace n on n.oid = e.extnamespace
+    where e.extname = 'postgis' and n.nspname = 'extensions'
+  ) then
+    raise exception 'PostGIS must be installed in the extensions schema';
+  end if;
+end $$;
 
 do $$ begin
   create type public.app_role as enum ('customer', 'worker', 'admin');
@@ -27,7 +37,7 @@ create table if not exists public.worker_profiles (
   service_radius_km numeric(5,2) not null default 5 check (service_radius_km between 1 and 100),
   is_available boolean not null default false,
   verification_status text not null default 'pending' check (verification_status in ('pending', 'under_review', 'verified', 'rejected', 'suspended')),
-  work_location geography(point, 4326),
+  work_location extensions.geography(point, 4326),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -206,3 +216,26 @@ drop policy if exists audit_admin_read on public.audit_logs;
 create policy audit_admin_read on public.audit_logs for select using (public.is_admin());
 drop policy if exists audit_admin_insert on public.audit_logs;
 create policy audit_admin_insert on public.audit_logs for insert with check (public.is_admin());
+
+-- Explicit client ACLs. RLS remains the row-level boundary for authenticated access.
+grant usage on schema public to authenticated;
+revoke all on table public.profiles from public, anon, authenticated;
+grant select, insert, update on table public.profiles to authenticated;
+revoke all on table public.worker_profiles from public, anon, authenticated;
+grant select, insert, update on table public.worker_profiles to authenticated;
+revoke all on table public.jobs from public, anon, authenticated;
+grant select, insert, update on table public.jobs to authenticated;
+revoke all on table public.job_assignments from public, anon, authenticated;
+grant select, insert on table public.job_assignments to authenticated;
+revoke all on table public.job_quotes from public, anon, authenticated;
+grant select, insert, update on table public.job_quotes to authenticated;
+revoke all on table public.job_status_history from public, anon, authenticated;
+grant select on table public.job_status_history to authenticated;
+revoke all on table public.audit_logs from public, anon, authenticated;
+grant select, insert on table public.audit_logs to authenticated;
+
+revoke all on function public.is_admin() FROM PUBLIC, anon, authenticated;
+grant execute on function public.is_admin() to authenticated;
+revoke all on function public.set_updated_at() FROM PUBLIC, anon, authenticated;
+revoke all on function public.prevent_protected_role_changes() FROM PUBLIC, anon, authenticated;
+revoke all on function public.prevent_verification_changes() FROM PUBLIC, anon, authenticated;

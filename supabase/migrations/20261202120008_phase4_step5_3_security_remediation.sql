@@ -23,9 +23,9 @@ CREATE POLICY job_private_addresses_owner_admin_read ON public.job_private_addre
       WHERE j.id = job_private_addresses.job_id AND j.customer_id = auth.uid()
     )
   );
-REVOKE ALL ON public.job_private_addresses FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.job_private_addresses FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.job_private_addresses TO authenticated;
-REVOKE ALL ON public.job_private_locations FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.job_private_locations FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.job_private_locations TO authenticated;
 
 DO $$
@@ -68,25 +68,25 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
-  IF NOT public.is_admin() THEN
-    IF TG_OP = 'INSERT' THEN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status IS DISTINCT FROM 'pending'
+      OR NEW.reviewed_by IS NOT NULL
+      OR NEW.reviewed_at IS NOT NULL
+      OR NEW.rejection_reason IS NOT NULL THEN
+      RAISE EXCEPTION 'New worker documents must start pending and unreviewed';
+    END IF;
+    IF NOT public.is_admin() THEN
       NEW.created_at = now();
-      IF NEW.status IS DISTINCT FROM 'pending'
-        OR NEW.reviewed_by IS NOT NULL
-        OR NEW.reviewed_at IS NOT NULL
-        OR NEW.rejection_reason IS NOT NULL THEN
-        RAISE EXCEPTION 'Document review fields require an administrator';
-      END IF;
-    ELSIF TG_OP = 'UPDATE' THEN
-      IF NEW.created_at IS DISTINCT FROM OLD.created_at THEN
-        RAISE EXCEPTION 'Document creation time cannot be changed by owner';
-      END IF;
-      IF NEW.status IS DISTINCT FROM OLD.status
-        OR NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by
-        OR NEW.reviewed_at IS DISTINCT FROM OLD.reviewed_at
-        OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason THEN
-        RAISE EXCEPTION 'Document review fields require an administrator';
-      END IF;
+    END IF;
+  ELSIF NOT public.is_admin() THEN
+    IF NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+      RAISE EXCEPTION 'Document creation time cannot be changed by owner';
+    END IF;
+    IF NEW.status IS DISTINCT FROM OLD.status
+      OR NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by
+      OR NEW.reviewed_at IS DISTINCT FROM OLD.reviewed_at
+      OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason THEN
+      RAISE EXCEPTION 'Document review fields require an administrator';
     END IF;
   END IF;
   NEW.updated_at = now();
@@ -107,7 +107,7 @@ CREATE POLICY worker_documents_owner_insert ON public.worker_documents
     AND reviewed_at IS NULL
     AND rejection_reason IS NULL
   );
-REVOKE ALL ON public.worker_documents FROM PUBLIC, anon;
+REVOKE ALL ON TABLE public.worker_documents FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.worker_documents TO authenticated;
 
 -- Customer upload metadata is immutable to owners after insert. Association and lifecycle
@@ -149,7 +149,7 @@ CREATE POLICY customer_photos_storage_delete ON storage.objects
       )
     )
   );
-REVOKE ALL ON public.customer_photos FROM PUBLIC, anon;
+REVOKE ALL ON TABLE public.customer_photos FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.customer_photos TO authenticated;
 
 -- Atomically claim only rows that still have retry budget; exhausted rows cannot starve batches.
@@ -190,7 +190,7 @@ BEGIN
     FROM claimed JOIN audited ON audited.entity_id = claimed.id;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.claim_expired_customer_photos(integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.claim_expired_customer_photos(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_expired_customer_photos(integer) TO authenticated;
 
 -- Replace the location-aware RPC with conflict-safe, payload-stable retry semantics.
@@ -344,7 +344,7 @@ BEGIN
   RETURN created_job;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[], double precision, double precision) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[], double precision, double precision) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[], double precision, double precision) TO authenticated;
 
 -- Serialize preference selection and quote submission on the same jobs row.
@@ -378,7 +378,7 @@ BEGIN
   RETURN true;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.select_recommended_worker(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.select_recommended_worker(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.select_recommended_worker(uuid, uuid) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.submit_job_quote(p_job_id uuid, p_amount numeric)
@@ -414,7 +414,7 @@ BEGIN
   RETURN inserted_quote;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.submit_job_quote(uuid, numeric) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.submit_job_quote(uuid, numeric) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_job_quote(uuid, numeric) TO authenticated;
 
 -- Resolve the PostGIS extension schema rather than assuming it lives in public. The

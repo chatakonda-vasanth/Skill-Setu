@@ -1,0 +1,2 @@
+# Local Supabase CLI project identity; this does not link or target a hosted project.
+project_id = "skill-setu-local"

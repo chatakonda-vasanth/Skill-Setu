@@ -16,7 +16,7 @@ The change is limited to a root `cross-spawn: 7.1.1` override, the corresponding
 
 ## Migration review findings
 
-The reviewed migration is `supabase/migrations/008_phase4_step5_3_security_remediation.sql`. It has not been applied.
+The reviewed migration is `supabase/migrations/20261202120008_phase4_step5_3_security_remediation.sql`. It has not been applied.
 
 - **Address isolation:** The migration aborts before changing legacy rows if a pre-existing private-address row conflicts with `jobs.exact_address`. It copies legacy addresses into `job_private_addresses`, clears the broadly readable job column, and adds a constraint requiring that column to remain null. The new table grants authenticated users SELECT only, with an RLS predicate limited to admins or the customer who owns the related job. The ordinary worker jobs read path therefore no longer exposes the legacy exact-address value.
 - **Private locations:** The migration retains the existing `job_private_locations` RLS policies: SELECT is restricted to admins or the job's customer; INSERT and UPDATE are restricted to the job's customer. The explicit authenticated grants in migration 008 do not bypass those policies. Actual deployed identities, API exposure, and policy behavior still require staging checks.

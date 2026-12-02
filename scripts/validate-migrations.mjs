@@ -1,25 +1,37 @@
 import { readdir, readFile } from 'node:fs/promises';
 
 const files = (await readdir('supabase/migrations')).filter((name) => name.endsWith('.sql')).sort();
-if (files.length < 8) throw new Error('Expected the eight ordered Skill Setu migrations.');
+const expectedFiles = [
+  '20261202120001_skillsetu_core.sql',
+  '20261202120002_phase2_security.sql',
+  '20261202120003_phase3_marketplace.sql',
+  '20261202120004_phase4_customer_photos.sql',
+  '20261202120005_phase4_1_photo_lifecycle.sql',
+  '20261202120006_phase4_step5_recommendations.sql',
+  '20261202120007_phase4_step5_1_private_job_location.sql',
+  '20261202120008_phase4_step5_3_security_remediation.sql',
+];
+if (JSON.stringify(files) !== JSON.stringify(expectedFiles)) throw new Error(`Migration filenames/order mismatch: ${files.join(', ')}`);
+if (files.some((file) => !/^\d{14}_[a-z0-9_]+\.sql$/.test(file))) throw new Error('Migration filenames must use YYYYMMDDHHMMSS_name.sql.');
 for (const file of files) {
   const sql = await readFile(`supabase/migrations/${file}`, 'utf8');
   if (/service_role|SUPABASE_SERVICE_ROLE/i.test(sql)) throw new Error(`${file} contains a service-role reference.`);
   if (/create\s+policy\s+if\s+not\s+exists/i.test(sql)) throw new Error(`${file} uses unsupported CREATE POLICY IF NOT EXISTS syntax.`);
 }
-const phase3 = await readFile('supabase/migrations/003_phase3_marketplace.sql', 'utf8');
+const core = await readFile('supabase/migrations/20261202120001_skillsetu_core.sql', 'utf8');
+const phase3 = await readFile('supabase/migrations/20261202120003_phase3_marketplace.sql', 'utf8');
 for (const required of ['worker_documents', 'job_private_locations', 'private_location_participant_read', 'private_location_customer_insert', 'private_location_customer_update', 'find_matching_workers', 'notifications', 'consume_rate_limit', 'worker-documents']) {
   if (!phase3.includes(required)) throw new Error(`Phase 3 migration is missing ${required}.`);
 }
-const phase4 = await readFile('supabase/migrations/004_phase4_customer_photos.sql', 'utf8');
+const phase4 = await readFile('supabase/migrations/20261202120004_phase4_customer_photos.sql', 'utf8');
 for (const required of ['customer_photos', 'customer-photos', 'customer_photos_storage_read', 'expires_at']) {
   if (!phase4.includes(required)) throw new Error(`Phase 4 migration is missing ${required}.`);
 }
-const phase41 = await readFile('supabase/migrations/005_phase4_1_photo_lifecycle.sql', 'utf8');
+const phase41 = await readFile('supabase/migrations/20261202120005_phase4_1_photo_lifecycle.sql', 'utf8');
 for (const required of ['create_customer_job_with_photos', 'client_request_id', 'jobs_customer_client_request_idx', 'customer_id = auth.uid()', 'job_id = created_job.id', 'claim_expired_customer_photos', 'finalize_customer_photo_cleanup', 'retention_hold', 'job_id is null', 'expires_at < now()', 'for update skip locked', 'cleanup_claimed_at', 'customer_photo_cleanup_retry', 'customer_photo_cleanup_completed']) {
   if (!phase41.includes(required)) throw new Error(`Phase 4.1 migration is missing ${required}.`);
 }
-const phase5 = await readFile('supabase/migrations/006_phase4_step5_recommendations.sql', 'utf8');
+const phase5 = await readFile('supabase/migrations/20261202120006_phase4_step5_recommendations.sql', 'utf8');
 for (const required of ['find_matching_workers', 'st_dwithin', 'service_radius_km', 'verification_expires_at', 'job_worker_preferences', 'select_recommended_worker', 'is_worker_eligible_for_job', 'distance_km', 'customer_worker_preference_selected', 'non_binding', 'submit_job_quote', 'auth.uid()', 'j.customer_id = auth.uid()', 'actor.role = \'worker\'', 'NOT j.safety_flag', 'w.is_available', 'w.verification_status = \'verified\'']) {
   if (!phase5.includes(required)) throw new Error(`Phase 4 Step 5 migration is missing ${required}.`);
 }
@@ -27,14 +39,14 @@ const phase5Code = phase5.replace(/--[^\n]*/g, '');
 if (/exact_address|phone\s+text|rating/i.test(phase5Code)) throw new Error('Phase 4 Step 5 matching migration must not return or store address, phone or rating data.');
 const selectionFunction = phase5Code.match(/create\s+or\s+replace\s+function\s+public\.select_recommended_worker[\s\S]*?\$\$;/i)?.[0] ?? '';
 if (!selectionFunction || /insert\s+into\s+public\.job_assignments/i.test(selectionFunction) || !/job_worker_preferences/i.test(selectionFunction)) throw new Error('Worker selection must only save a preference and never create an assignment.');
-const phase51 = await readFile('supabase/migrations/007_phase4_step5_1_private_job_location.sql', 'utf8');
+const phase51 = await readFile('supabase/migrations/20261202120007_phase4_step5_1_private_job_location.sql', 'utf8');
 for (const required of ['auth.uid() IS NULL', "p.role = 'customer'", 'p_latitude < -90', 'p_longitude > 180', 'ON CONFLICT (customer_id, client_request_id)', 'job_private_locations(job_id, location, exact_address)', 'ON CONFLICT (job_id) DO UPDATE SET location', 'public.customer_photos', 'RAISE EXCEPTION', 'RETURNS public.jobs', "'Private service area'", 'GRANT EXECUTE']) {
   if (!phase51.includes(required)) throw new Error(`Phase 4 Step 5.1 migration is missing ${required}.`);
 }
 const jobInsert = phase51.match(/INSERT INTO public\.jobs[\s\S]*?RETURNING \* INTO created_job;/i)?.[0] ?? '';
 if (!jobInsert || /\bp_locality\b/i.test(jobInsert)) throw new Error('Step 5.1 job creation must use a privacy-safe server-controlled locality label.');
 if (/returns\s+table\s*\([^)]*(latitude|longitude|coordinates)/i.test(phase51)) throw new Error('Step 5.1 job creation RPC must not return exact coordinates.');
-const phase53 = await readFile('supabase/migrations/008_phase4_step5_3_security_remediation.sql', 'utf8');
+const phase53 = await readFile('supabase/migrations/20261202120008_phase4_step5_3_security_remediation.sql', 'utf8');
 for (const required of [
   'job_private_addresses',
   'jobs_exact_address_must_be_private',
@@ -76,9 +88,9 @@ for (const required of [
   'FOR UPDATE',
   'REVOKE CREATE ON SCHEMA public FROM PUBLIC, anon, authenticated',
   'SET search_path = pg_catalog, public',
-  'REVOKE ALL ON public.customer_photos FROM PUBLIC, anon',
+  'REVOKE ALL ON TABLE public.customer_photos FROM PUBLIC, anon',
   'GRANT SELECT, INSERT, UPDATE, DELETE ON public.customer_photos TO authenticated',
-  'REVOKE ALL ON public.worker_documents FROM PUBLIC, anon',
+  'REVOKE ALL ON TABLE public.worker_documents FROM PUBLIC, anon',
   'GRANT SELECT, INSERT, UPDATE, DELETE ON public.worker_documents TO authenticated',
   "WHERE e.extname = 'postgis'",
   'has_schema_privilege',
@@ -114,3 +126,52 @@ for (const functionName of ['select_recommended_worker', 'submit_job_quote']) {
 const jobInsert53 = photoCreate.match(/INSERT INTO public\.jobs[\s\S]*?RETURNING \* INTO created_job;/i)?.[0] ?? '';
 if (!jobInsert53 || /\bp_locality\b/i.test(jobInsert53)) throw new Error('Step 5.3 job creation must keep the server-controlled public locality.');
 console.log(`Migration contract checks passed for ${files.join(', ')}.`);
+
+
+// Step 5.4.5 compatibility/security regression contracts.
+const phase2 = await readFile('supabase/migrations/20261202120002_phase2_security.sql', 'utf8');
+const phase4Code = await readFile('supabase/migrations/20261202120004_phase4_customer_photos.sql', 'utf8');
+const phase41Code = await readFile('supabase/migrations/20261202120005_phase4_1_photo_lifecycle.sql', 'utf8');
+const compatPhase5 = await readFile('supabase/migrations/20261202120006_phase4_step5_recommendations.sql', 'utf8');
+const compatPhase51 = await readFile('supabase/migrations/20261202120007_phase4_step5_1_private_job_location.sql', 'utf8');
+const compatPhase53 = await readFile('supabase/migrations/20261202120008_phase4_step5_3_security_remediation.sql', 'utf8');
+if (!/create extension if not exists postgis with schema extensions/i.test(core)) throw new Error('PostGIS must be installed in extensions in migration 001.');
+if (!/n\.nspname\s*=\s*'extensions'/i.test(core)) throw new Error('Migration 001 must reject an existing PostGIS extension outside extensions.');
+if (!/work_location\s+extensions\.geography\s*\(point,\s*4326\)/i.test(core)) throw new Error('Core geography column must resolve explicitly from extensions.');
+if (!/worker_profiles_location_idx[\s\S]*?using gist\s*\(work_location\)/i.test(core)) throw new Error('Core worker geography must retain its GiST index.');
+for (const [label, sql] of [['003', phase3], ['006', compatPhase5], ['007', compatPhase51]]) {
+  const code = sql.replace(/--[^\n]*/g, '');
+  if (/\b(?<!\.)st_(?:distance|dwithin|setsrid|makepoint|x|y)\s*\(/i.test(code)) throw new Error(`${label} contains an unqualified PostGIS function call.`);
+  if (/::\s*geography\b|\sgeography\s*\(point/i.test(code) && !/extensions\.geography/i.test(code)) throw new Error(`${label} has an unqualified geography type.`);
+}
+if (!/location\s+extensions\.geography\s*\(point,\s*4326\)/i.test(phase3) || !/job_private_locations_geo_idx[\s\S]*?using gist\s*\(location\)/i.test(phase3)) throw new Error('Phase 3 private geography must use extensions and retain its GiST index.');
+if ((phase3.match(/owner_id\s*=\s*\(select auth\.uid\(\)::text\)/gi) ?? []).length !== 3) throw new Error('All three worker-document Storage owner comparisons must use the Auth UUID text form.');
+const rateLimit = phase3.match(/create or replace function public\.consume_rate_limit\([\s\S]*?\n\$\$;/i)?.[0] ?? '';
+const windowGuard = rateLimit.indexOf("if p_window_seconds is null or p_window_seconds < 1");
+const division = rateLimit.indexOf('started := to_timestamp(');
+if (!rateLimit || windowGuard < 0 || division < 0 || windowGuard > division || !/raise exception 'p_window_seconds must be at least 1'/i.test(rateLimit)) throw new Error('Rate-limit window must be validated with an explicit error before any division.');
+for (const [label, sql] of [['003', phase3], ['008', compatPhase53]]) {
+  const trigger = sql.match(/create or replace function public\.protect_document_review_fields\([\s\S]*?\n\$\$;/i)?.[0] ?? '';
+  if (!/tg_op\s*=\s*'INSERT'/i.test(trigger) || !/new\.status is distinct from 'pending'/i.test(trigger) || !/new\.reviewed_by is not null/i.test(trigger) || !/new\.reviewed_at is not null/i.test(trigger) || !/new\.rejection_reason is not null/i.test(trigger)) throw new Error(`${label} must force every new worker document to start pending and unreviewed.`);
+  if (!/new\.status is distinct from old\.status/i.test(trigger) || !/new\.reviewed_by is distinct from old\.reviewed_by/i.test(trigger) || !/new\.reviewed_at is distinct from old\.reviewed_at/i.test(trigger) || !/new\.rejection_reason is distinct from old\.rejection_reason/i.test(trigger)) throw new Error(`${label} must prevent non-admin review-field changes on update.`);
+  if (!/before insert or update on public\.worker_documents/i.test(sql)) throw new Error(`${label} review trigger must cover INSERT and UPDATE.`);
+  if (!/status = 'pending'[\s\S]*?reviewed_by is null[\s\S]*?reviewed_at is null/i.test(sql)) throw new Error(`${label} worker-document insert policy must require pending/unreviewed state.`);
+}
+const grantsDoc = await readFile('supabase/GRANTS_CONTRACT.md', 'utf8');
+for (const required of ['public.profiles', 'public.worker_profiles', 'public.jobs', 'public.job_assignments', 'public.job_quotes', 'public.job_status_history', 'public.audit_logs', 'public.job_private_locations', 'public.worker_documents', 'public.worker_verification_history', 'public.notifications', 'public.rate_limit_buckets', 'public.customer_photos', 'public.job_worker_preferences', 'public.job_private_addresses', 'service_role']) {
+  if (!grantsDoc.includes(required)) throw new Error(`Grant contract is missing ${required}.`);
+}
+const everyMigration = [core, phase2, phase3, phase4Code, phase41Code, compatPhase5, compatPhase51, compatPhase53].join('\n');
+if (/grant\s+all\s+on\s+(?:all\s+)?(?:tables|table)|alter\s+default\s+privileges/i.test(everyMigration)) throw new Error('Blanket table grants/default ACLs are not allowed by the approved grant contract.');
+for (const [table, migration] of [
+  ['profiles', core], ['worker_profiles', core], ['jobs', core], ['job_assignments', core], ['job_quotes', core],
+  ['job_status_history', core], ['audit_logs', core], ['job_private_locations', phase3], ['worker_documents', phase3],
+  ['worker_verification_history', phase3], ['notifications', phase3], ['rate_limit_buckets', phase3],
+  ['customer_photos', phase4Code], ['job_worker_preferences', compatPhase5], ['job_private_addresses', compatPhase53],
+]) {
+  const escaped = table.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const revoke = new RegExp(`revoke\\s+all\\s+on\\s+table\\s+public\\.${escaped}\\s+from\\s+public,\\s*anon,\\s*authenticated`, 'i');
+  if (!revoke.test(migration)) throw new Error(`Table ${table} must explicitly revoke inherited client privileges.`);
+}
+if (/owner_id\s*=\s*auth\.uid\(\)/i.test(phase3)) throw new Error('Storage owner_id must not compare text directly to a UUID.');
+console.log('Step 5.4.5 migration compatibility, security, naming, and grants contract checks passed.');

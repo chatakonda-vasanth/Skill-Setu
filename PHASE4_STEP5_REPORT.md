@@ -8,7 +8,7 @@
 - Added a canonical six-category schema (Plumbing, Electrical, AC repair, Carpentry, Painting, Appliance repair) and legacy trade alias normalization across local rules, validated AI extraction/photo responses, and server contracts.
 - Improved deterministic categorization to request clarification when no category is detected or description signals span multiple categories. Typed/manual category choice remains available. Structured server extraction is advisory, validated, and falls back to local/manual input; publication remains behind customer review and confirmation.
 - Added validated recommendation row mapping, fact-based explanations, radius checks, and deterministic proximity ranking. The customer requests view now displays only backend-returned candidates, provides comparison fields and a non-binding preference action, and explicitly states that no assignment has been made.
-- Added `006_phase4_step5_recommendations.sql`, which extends the existing Phase 3 PostGIS function contract, filters category, worker role, current verification, availability, safety state and the lesser of job/worker radii, returns approximate distance and limited profile fields, restricts worker job visibility/quotes to eligible workers, and stores customer preference separately from assignment.
+- Added `20261202120006_phase4_step5_recommendations.sql`, which extends the existing Phase 3 PostGIS function contract, filters category, worker role, current verification, availability, safety state and the lesser of job/worker radii, returns approximate distance and limited profile fields, restricts worker job visibility/quotes to eligible workers, and stores customer preference separately from assignment.
 - Updated README, SECURITY and TODO, and added category, AI boundary, recommendation, frontend, and static migration contract coverage.
 
 ## Ranking and explanations
@@ -49,7 +49,7 @@ A standalone `gitleaks` binary was not installed; the targeted scan is not a sub
 
 ## Files changed
 
-`src/lib/categories.ts`, `src/lib/domain.ts`, `src/lib/ai.ts`, `src/lib/backend.ts`, `src/lib/recommendations.ts`, `src/App.tsx`, `src/styles.css`, `server/contracts.mjs`, `server/providers.mjs`, tests in `src/` and `server/`, `scripts/validate-migrations.mjs`, `supabase/migrations/006_phase4_step5_recommendations.sql`, `README.md`, `SECURITY.md`, and `TODO.md`.
+`src/lib/categories.ts`, `src/lib/domain.ts`, `src/lib/ai.ts`, `src/lib/backend.ts`, `src/lib/recommendations.ts`, `src/App.tsx`, `src/styles.css`, `server/contracts.mjs`, `server/providers.mjs`, tests in `src/` and `server/`, `scripts/validate-migrations.mjs`, `supabase/migrations/20261202120006_phase4_step5_recommendations.sql`, `README.md`, `SECURITY.md`, and `TODO.md`.
 
 ## Review status
 

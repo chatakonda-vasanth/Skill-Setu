@@ -1,5 +1,5 @@
 -- Phase 4 Step 5.1: transactionally create an idempotent job and its private matching location.
--- Apply after 006_phase4_step5_recommendations.sql in a non-production project first.
+-- Apply after 20261202120006_phase4_step5_recommendations.sql in a non-production project first.
 
 DROP FUNCTION IF EXISTS public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[]);
 
@@ -47,7 +47,7 @@ BEGIN
 
   -- Location is private and one-to-one with the job. Do not store or return a street address.
   INSERT INTO public.job_private_locations(job_id, location, exact_address)
-  VALUES (created_job.id, st_setsrid(st_makepoint(p_longitude, p_latitude), 4326)::geography, NULL)
+  VALUES (created_job.id, extensions.st_setsrid(extensions.st_makepoint(p_longitude, p_latitude), 4326)::extensions.geography, NULL)
   ON CONFLICT (job_id) DO UPDATE SET location = excluded.location;
 
   IF requested_count > 0 THEN
@@ -68,6 +68,5 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[], double precision, double precision) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[], double precision, double precision) FROM anon;
+REVOKE ALL ON FUNCTION public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[], double precision, double precision) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.create_customer_job_with_photos(uuid, text, text, text, text, boolean, text[], text, text[], double precision, double precision) TO authenticated;

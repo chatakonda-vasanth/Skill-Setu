@@ -17,7 +17,7 @@ The existing chosen direction is **civic utility / warm modernism**: mobile civi
 - `src/lib/speech.ts` detects browser speech recognition and text-to-speech and maps EN/TE/HI to Indian locales. It is a browser capability adapter, not Sarvam.
 - `src/lib/supabase.ts` detects optional browser-safe Supabase configuration but does not claim authentication, database execution or RLS verification.
 - `src/lib/backend.ts` is the official-client backend boundary. It implements phone OTP, session/profile operations, customer job reads/writes, atomic lifecycle RPC calls and job-scoped realtime subscriptions. It uses only the anon key and relies on RLS.
-- `supabase/migrations/001_skillsetu_core.sql`, `002_phase2_security.sql` and `003_phase3_marketplace.sql` provide the reviewed database, state-machine, privacy, storage, matching, notification and rate-limit foundations.
+- `supabase/migrations/20261202120001_skillsetu_core.sql`, `20261202120002_phase2_security.sql` and `20261202120003_phase3_marketplace.sql` provide the reviewed database, state-machine, privacy, storage, matching, notification and rate-limit foundations.
 - `src/*.test.*`, `vitest.config.ts`, `eslint.config.js` and `scripts/smoke.mjs` provide local automated checks.
 - `public/sw.js`, `index.html`, `Dockerfile`, `.env.example` and `public/manus-routes.json` define the current static/container handoff.
 
