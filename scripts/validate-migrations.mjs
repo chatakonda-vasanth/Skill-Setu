@@ -173,5 +173,40 @@ for (const [table, migration] of [
   const revoke = new RegExp(`revoke\\s+all\\s+on\\s+table\\s+public\\.${escaped}\\s+from\\s+public,\\s*anon,\\s*authenticated`, 'i');
   if (!revoke.test(migration)) throw new Error(`Table ${table} must explicitly revoke inherited client privileges.`);
 }
+const expectedTableGrants = [
+  ['profiles', ['select', 'insert', 'update'], core], ['worker_profiles', ['select', 'insert', 'update'], core],
+  ['jobs', ['select', 'insert', 'update'], core], ['job_assignments', ['select', 'insert'], core],
+  ['job_quotes', ['select', 'insert', 'update'], core], ['job_status_history', ['select'], core],
+  ['audit_logs', ['select', 'insert'], core], ['job_private_locations', ['select', 'insert', 'update'], phase3],
+  ['worker_documents', ['select', 'insert', 'update', 'delete'], phase3],
+  ['worker_verification_history', ['select'], phase3], ['notifications', ['select', 'insert', 'update'], phase3],
+  ['rate_limit_buckets', [], phase3], ['customer_photos', ['select', 'insert', 'update', 'delete'], phase4Code],
+  ['job_worker_preferences', ['select'], compatPhase5], ['job_private_addresses', ['select'], compatPhase53],
+];
+for (const [table, allowed, migration] of expectedTableGrants) {
+  const statements = [...migration.matchAll(new RegExp(`grant\\s+([a-z,\\s]+?)\\s+on\\s+(?:table\\s+)?public\\.${table}\\s+to\\s+authenticated\\s*;`, 'gi'))];
+  const actual = statements.flatMap((match) => match[1].split(',').map((privilege) => privilege.trim().toLowerCase())).sort();
+  if (actual.join(',') !== [...allowed].sort().join(',')) throw new Error(`Table ${table} authenticated privileges differ from the least-privilege contract.`);
+}
+const allCode = everyMigration.replace(/--[^\n]*/g, '');
+for (const [label, sql] of files.map((file, index) => [file, [core, phase2, phase3, phase4Code, phase41Code, compatPhase5, compatPhase51, compatPhase53][index]])) {
+  const declarations = [...sql.replace(/--[^\n]*/g, '').matchAll(/create\s+(?:or\s+replace\s+)?function\s+public\.([a-z0-9_]+)\s*\(/gi)];
+  for (const [, functionName] of declarations) {
+    if (!new RegExp(`revoke\\s+all\\s+on\\s+function\\s+public\\.${functionName}\\s*\\(`, 'i').test(sql)) throw new Error(`${label} function ${functionName} lacks an explicit client ACL revocation.`);
+  }
+}
+const callableFunctions = ['is_admin', 'cancel_job', 'submit_job_quote', 'accept_job', 'find_matching_workers', 'enqueue_notification', 'consume_rate_limit', 'create_customer_job_with_photos', 'claim_expired_customer_photos', 'finalize_customer_photo_cleanup', 'is_worker_eligible_for_job', 'select_recommended_worker'];
+for (const functionName of callableFunctions) {
+  const escaped = functionName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!new RegExp(`revoke\\s+all\\s+on\\s+function\\s+public\\.${escaped}\\s*\\(`, 'i').test(allCode) || !new RegExp(`grant\\s+execute\\s+on\\s+function\\s+public\\.${escaped}\\s*\\([^;]*?\\)\\s+to\\s+authenticated\\s*;`, 'i').test(allCode)) throw new Error(`RPC ${functionName} must revoke prior access and explicitly grant authenticated EXECUTE.`);
+}
+const triggerFunctions = ['set_updated_at', 'prevent_protected_role_changes', 'prevent_verification_changes', 'validate_job_transition', 'record_job_status_history', 'expire_worker_verification', 'protect_document_review_fields', 'record_verification_history'];
+for (const functionName of triggerFunctions) {
+  const escaped = functionName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!new RegExp(`revoke\\s+all\\s+on\\s+function\\s+public\\.${escaped}\\s*\\(\\s*\\)`, 'i').test(allCode) || new RegExp(`grant\\s+execute\\s+on\\s+function\\s+public\\.${escaped}\\s*\\(\\s*\\)`, 'i').test(allCode)) throw new Error(`Trigger-only function ${functionName} must be revoked from clients and never granted as an RPC.`);
+}
+for (const [statement] of allCode.matchAll(/grant\s+execute\s+on\s+function\s+[^;]+;/gi)) {
+  if (!/\bto\s+authenticated\s*;$/i.test(statement)) throw new Error('Function EXECUTE grants must be limited to authenticated RPCs.');
+}
 if (/owner_id\s*=\s*auth\.uid\(\)/i.test(phase3)) throw new Error('Storage owner_id must not compare text directly to a UUID.');
 console.log('Step 5.4.5 migration compatibility, security, naming, and grants contract checks passed.');
