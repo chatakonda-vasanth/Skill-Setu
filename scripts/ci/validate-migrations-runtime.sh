@@ -6,6 +6,13 @@ summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 printf '# Migration runtime validation\n\n' >> "$summary"
 printf 'Target: ephemeral local Supabase stack only. No linked project, hosted URL, token, or secret is configured.\n\n' >> "$summary"
 
+# Throwaway local CLI database (default local credentials, not a real secret).
+DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+
+redact() {
+  sed -E 's/sb_(publishable|secret)_[A-Za-z0-9_-]+/[REDACTED]/g; s/eyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+)*/[REDACTED]/g; s/[0-9a-f]{32,}/[REDACTED]/g'
+}
+
 fail_summary() {
   local code=$?
   printf '\n## Result: FAILED\n\nThe local migration runtime validation stopped at: `%s` (exit %s).\n' "${CURRENT_CHECK:-initialization}" "$code" >> "$summary"
@@ -19,14 +26,16 @@ run_check() {
   CURRENT_CHECK="$label"
   printf '\n### %s\n' "$label"
   printf '\n### %s\n\n' "$label" >> "$summary"
-  local output
+  local output clean
   if output=$("$@" 2>&1); then
-    printf '%s\n' "$output"
-    printf '```text\n%s\n```\n\n' "$output" >> "$summary"
+    clean=$(printf '%s\n' "$output" | redact)
+    printf '%s\n' "$clean"
+    printf '```text\n%s\n```\n\n' "$clean" >> "$summary"
   else
     local status=$?
-    printf '%s\n' "$output"
-    printf '**FAILED** (exit %s)\n\n```text\n%s\n```\n\n' "$status" "$output" >> "$summary"
+    clean=$(printf '%s\n' "$output" | redact)
+    printf '%s\n' "$clean"
+    printf '**FAILED** (exit %s)\n\n```text\n%s\n```\n\n' "$status" "$clean" >> "$summary"
     return "$status"
   fi
 }
@@ -34,7 +43,7 @@ run_check() {
 run_sql() {
   local label="$1"
   local file="$2"
-  run_check "$label" supabase db query --local --output table --file "$file"
+  run_check "$label" psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$file"
 }
 
 run_local_start() {
@@ -42,19 +51,23 @@ run_local_start() {
   CURRENT_CHECK="$label"
   printf '\n### %s\n' "$label"
   printf '\n### %s\n\n' "$label" >> "$summary"
-  local output sanitized
+  local output clean
   if output=$(supabase start 2>&1); then
-    sanitized=$(printf '%s\n' "$output" | sed -E 's/^([[:space:]]*[^:]*\b(key|secret|token)\b[^:]*:).*/\1 [REDACTED]/I; s/^([[:space:]]*[^=[:space:]]*(KEY|SECRET|TOKEN)[^=[:space:]]*=[[:space:]]*).*/\1[REDACTED]/I')
-    printf '%s\n' "$sanitized"
-    printf '```text\n%s\n```\n\n' "$sanitized" >> "$summary"
+    printf 'Local stack started (output hidden to avoid printing local keys).\n'
+    printf 'Local stack started (output hidden).\n\n' >> "$summary"
   else
     local status=$?
-    sanitized=$(printf '%s\n' "$output" | sed -E 's/^([[:space:]]*[^:]*\b(key|secret|token)\b[^:]*:).*/\1 [REDACTED]/I; s/^([[:space:]]*[^=[:space:]]*(KEY|SECRET|TOKEN)[^=[:space:]]*=[[:space:]]*).*/\1[REDACTED]/I')
-    printf '%s\n' "$sanitized"
-    printf '**FAILED** (exit %s)\n\n```text\n%s\n```\n\n' "$status" "$sanitized" >> "$summary"
+    clean=$(printf '%s\n' "$output" | redact)
+    printf '%s\n' "$clean"
+    printf '**FAILED** (exit %s)\n\n```text\n%s\n```\n\n' "$status" "$clean" >> "$summary"
     return "$status"
   fi
 }
+
+if ! command -v psql >/dev/null 2>&1; then
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq postgresql-client
+fi
 
 run_check 'Supabase CLI version' supabase --version
 run_local_start
