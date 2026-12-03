@@ -44,12 +44,12 @@ run_local_start() {
   printf '\n### %s\n\n' "$label" >> "$summary"
   local output sanitized
   if output=$(supabase start 2>&1); then
-    sanitized=$(printf '%s\n' "$output" | sed -E 's/^([[:space:]]*[^:]*\b(key|secret|token)\b[^:]*:).*/\1 [REDACTED]/I; s/(([^=[:space:]]*(KEY|SECRET|TOKEN)[^=[:space:]]*=[[:space:]]*).*/\1[REDACTED]/I')
+    sanitized=$(printf '%s\n' "$output" | sed -E 's/^([[:space:]]*[^:]*\b(key|secret|token)\b[^:]*:).*/\1 [REDACTED]/I; s/^([[:space:]]*[^=[:space:]]*(KEY|SECRET|TOKEN)[^=[:space:]]*=[[:space:]]*).*/\1[REDACTED]/I')
     printf '%s\n' "$sanitized"
     printf '```text\n%s\n```\n\n' "$sanitized" >> "$summary"
   else
     local status=$?
-    sanitized=$(printf '%s\n' "$output" | sed -E 's/^([[:space:]]*[^:]*\b(key|secret|token)\b[^:]*:).*/\1 [REDACTED]/I; s/(([^=[:space:]]*(KEY|SECRET|TOKEN)[^=[:space:]]*=[[:space:]]*).*/\1[REDACTED]/I')
+    sanitized=$(printf '%s\n' "$output" | sed -E 's/^([[:space:]]*[^:]*\b(key|secret|token)\b[^:]*:).*/\1 [REDACTED]/I; s/^([[:space:]]*[^=[:space:]]*(KEY|SECRET|TOKEN)[^=[:space:]]*=[[:space:]]*).*/\1[REDACTED]/I')
     printf '%s\n' "$sanitized"
     printf '**FAILED** (exit %s)\n\n```text\n%s\n```\n\n' "$status" "$sanitized" >> "$summary"
     return "$status"
