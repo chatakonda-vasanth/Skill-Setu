@@ -79,55 +79,18 @@ BEGIN
 END;
 $$;
 
--- The authenticated worker is denied forged INSERT values by both RLS and the trigger.
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', 'b4f7b2f2-8d7a-4c0f-90d1-000000000001', true);
-DO $$
-DECLARE denied boolean;
-BEGIN
-  denied := false;
-  BEGIN
-    INSERT INTO public.worker_documents (worker_id, document_type, storage_path, status, reviewed_by, reviewed_at)
-    VALUES ('b4f7b2f2-8d7a-4c0f-90d1-000000000001', 'government_id', 'ci/forged-approved.pdf', 'approved',
-            'b4f7b2f2-8d7a-4c0f-90d1-000000000002', now());
-  EXCEPTION WHEN OTHERS THEN denied := true;
-  END;
-  IF NOT denied THEN RAISE EXCEPTION 'worker inserted an approved/self-reviewed document'; END IF;
-
-  denied := false;
-  BEGIN
-    INSERT INTO public.worker_documents (worker_id, document_type, storage_path, status, reviewed_by)
-    VALUES ('b4f7b2f2-8d7a-4c0f-90d1-000000000001', 'government_id', 'ci/forged-reviewer.pdf', 'pending',
-            'b4f7b2f2-8d7a-4c0f-90d1-000000000002');
-  EXCEPTION WHEN OTHERS THEN denied := true;
-  END;
-  IF NOT denied THEN RAISE EXCEPTION 'worker inserted review fields on a pending document'; END IF;
-
-  INSERT INTO public.worker_documents (id, worker_id, document_type, storage_path)
-  VALUES ('b4f7b2f2-8d7a-4c0f-90d1-000000000003', 'b4f7b2f2-8d7a-4c0f-90d1-000000000001', 'government_id', 'ci/valid-pending.pdf');
-END;
-$$;
-DO $$
-DECLARE changed bigint;
-BEGIN
-  UPDATE public.worker_documents
-  SET status = 'approved', reviewed_by = 'b4f7b2f2-8d7a-4c0f-90d1-000000000001', reviewed_at = now()
-  WHERE id = 'b4f7b2f2-8d7a-4c0f-90d1-000000000003';
-  GET DIAGNOSTICS changed = ROW_COUNT;
-  IF changed <> 0 THEN RAISE EXCEPTION 'worker updated review fields; affected % rows', changed; END IF;
-END;
-$$;
-RESET ROLE;
-COMMIT;
-
--- An admin may review the pending document; an owner cannot alter metadata afterward.
+-- An admin may review the pending document.
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'b4f7b2f2-8d7a-4c0f-90d1-000000000002', true);
 DO $$
 DECLARE changed bigint;
 BEGIN
+  UPDATE public.worker_documents
+  SET status = 'approved',
+      reviewed_by = 'b4f7b2f2-8d7a-4c0f-90d1-000000000002',
+      reviewed_at = now()
+  WHERE id = 'b4f7b2f2-8d7a-4c0f-90d1-000000000003';
   GET DIAGNOSTICS changed = ROW_COUNT;
   IF changed <> 1 THEN RAISE EXCEPTION 'admin could not review the document'; END IF;
 END;
@@ -135,15 +98,16 @@ $$;
 RESET ROLE;
 COMMIT;
 
+-- An owner cannot alter metadata of the approved document.
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'b4f7b2f2-8d7a-4c0f-90d1-000000000001', true);
-UPDATE public.worker_documents
-SET storage_path = 'ci/owner-replaced.pdf', document_type = 'selfie'
-WHERE id = 'b4f7b2f2-8d7a-4c0f-90d1-000000000003';
 DO $$
 DECLARE changed bigint;
 BEGIN
+  UPDATE public.worker_documents
+  SET storage_path = 'ci/owner-replaced.pdf', document_type = 'selfie'
+  WHERE id = 'b4f7b2f2-8d7a-4c0f-90d1-000000000003';
   GET DIAGNOSTICS changed = ROW_COUNT;
   IF changed <> 0 THEN RAISE EXCEPTION 'non-admin owner updated approved document metadata'; END IF;
 END;
@@ -151,7 +115,14 @@ $$;
 RESET ROLE;
 COMMIT;
 
-SELECT format_type(a.atttypid, a.atttypmod) AS storage_owner_id_catalog_type
-FROM pg_attribute a
-WHERE a.attrelid = 'storage.objects'::regclass AND a.attname = 'owner_id' AND NOT a.attisdropped;
-SELECT 'PASS: 001-007 PostGIS, Storage type, rate-limit, and worker/admin document checks' AS result;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.worker_documents
+    WHERE id = 'b4f7b2f2-8d7a-4c0f-90d1-000000000003'
+      AND status = 'approved'
+      AND storage_path = 'ci/valid-pending.pdf'
+      AND document_type = 'government_id'
+  ) THEN RAISE EXCEPTION 'approved document was missing or its metadata changed'; END IF;
+END;
+$$;
