@@ -17,6 +17,7 @@ for (const file of files) {
   const sql = await readFile(`supabase/migrations/${file}`, 'utf8');
   if (/service_role|SUPABASE_SERVICE_ROLE/i.test(sql)) throw new Error(`${file} contains a service-role reference.`);
   if (/create\s+policy\s+if\s+not\s+exists/i.test(sql)) throw new Error(`${file} uses unsupported CREATE POLICY IF NOT EXISTS syntax.`);
+  if (/drop\s+policy\s+(?:if\s+exists\s+)?[a-z_][a-z0-9_]*\s*;/i.test(sql)) throw new Error(`${file} contains DROP POLICY without its required ON table clause.`);
 }
 const core = await readFile('supabase/migrations/20261202120001_skillsetu_core.sql', 'utf8');
 const phase3 = await readFile('supabase/migrations/20261202120003_phase3_marketplace.sql', 'utf8');

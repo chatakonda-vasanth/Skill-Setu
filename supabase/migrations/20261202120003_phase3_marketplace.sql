@@ -162,15 +162,15 @@ drop policy if exists worker_documents_admin_update on public.worker_documents;
 create policy worker_documents_admin_update on public.worker_documents for update using (public.is_admin()) with check (public.is_admin());
 
 alter table public.worker_verification_history enable row level security;
-drop policy if exists worker_verification_history_participant_read;
+drop policy if exists worker_verification_history_participant_read on public.worker_verification_history;
 create policy worker_verification_history_participant_read on public.worker_verification_history for select using (worker_id = auth.uid() or public.is_admin());
 
 alter table public.notifications enable row level security;
-drop policy if exists notifications_recipient_read;
+drop policy if exists notifications_recipient_read on public.notifications;
 create policy notifications_recipient_read on public.notifications for select using (recipient_id = auth.uid() or public.is_admin());
-drop policy if exists notifications_admin_insert;
+drop policy if exists notifications_admin_insert on public.notifications;
 create policy notifications_admin_insert on public.notifications for insert with check (public.is_admin());
-drop policy if exists notifications_admin_update;
+drop policy if exists notifications_admin_update on public.notifications;
 create policy notifications_admin_update on public.notifications for update using (public.is_admin()) with check (public.is_admin());
 
 -- Private bucket and object policies. Provider workers must use signed URLs; public reads are disallowed.
