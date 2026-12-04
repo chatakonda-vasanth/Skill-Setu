@@ -23,6 +23,10 @@ BEGIN
   WHERE id = 'b4f7b2f2-8d7a-4c0f-90d1-000000000005';
   IF public_address IS NOT NULL THEN RAISE EXCEPTION 'jobs.exact_address was not cleared'; END IF;
 
+  IF to_regprocedure('public.create_customer_job_with_photos(uuid,text,text,text,text,boolean,text[],text,text[])') IS NOT NULL THEN
+    RAISE EXCEPTION 'obsolete pre-location create_customer_job_with_photos overload remains';
+  END IF;
+
   FOR expected IN
     SELECT * FROM (VALUES
       ('profiles', ARRAY['SELECT','INSERT','UPDATE']::text[]),
@@ -63,7 +67,6 @@ BEGIN
       ('public.find_matching_workers(uuid,numeric)', true),
       ('public.enqueue_notification(uuid,uuid,text,text,jsonb,text)', true),
       ('public.consume_rate_limit(text,integer,integer)', true),
-      ('public.create_customer_job_with_photos(uuid,text,text,text,text,boolean,text[],text,text[])', true),
       ('public.create_customer_job_with_photos(uuid,text,text,text,text,boolean,text[],text,text[],double precision,double precision)', true),
       ('public.claim_expired_customer_photos(integer)', true),
       ('public.finalize_customer_photo_cleanup(uuid,boolean)', true),
