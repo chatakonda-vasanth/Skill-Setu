@@ -10,10 +10,10 @@ export const defaultState: PersistedState = {
   typedIssue: '',
   transcript: '',
   activeJob: null,
-  workerAvailable: true,
+  workerAvailable: false,
   workerAcceptedJobId: null,
-  workerQuote: 650,
-  notificationCount: 2,
+  workerQuote: null,
+  notificationCount: 0,
   reviewedWorkerIds: [],
 };
 
@@ -43,7 +43,7 @@ export function saveState(state: PersistedState): void {
       ...state,
       version: 1,
       // Exact addresses, documents and raw image bytes are intentionally not persisted here.
-      activeJob: state.activeJob ? { ...state.activeJob, locality: state.activeJob.locality.slice(0, 120) } : null,
+      activeJob: state.activeJob ? { ...state.activeJob, locality: '' } : null,
     }));
   } catch {
     // Private browsing or a full storage quota should not break the request flow.

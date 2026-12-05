@@ -5,8 +5,16 @@ import App from './App';
 describe('Skill Setu shell', () => {
   beforeEach(() => localStorage.clear());
 
-  it('renders the customer request workflow', () => {
+  async function startCustomerApp() {
     render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+    fireEvent.click(screen.getByRole('button', { name: /I need a service/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByText('What needs fixing?');
+  }
+
+  it('renders the customer request workflow after first-run onboarding', async () => {
+    await startCustomerApp();
     expect(screen.getByText('What needs fixing?')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /speak your problem/i })).toBeInTheDocument();
     expect(screen.getByText('Or choose a category')).toBeInTheDocument();
@@ -20,7 +28,7 @@ describe('Skill Setu shell', () => {
     const getCurrentPosition = vi.fn((success: PositionCallback) => success({ coords: { latitude: 15.8281, longitude: 78.0373 } } as GeolocationPosition));
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } });
     try {
-      render(<App />);
+      await startCustomerApp();
       expect(getCurrentPosition).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: /use my device location/i }));
       await waitFor(() => expect(getCurrentPosition).toHaveBeenCalledOnce());
@@ -31,8 +39,8 @@ describe('Skill Setu shell', () => {
     }
   });
 
-  it('does not persist manually entered coordinates in browser storage', () => {
-    render(<App />);
+  it('does not persist manually entered coordinates in browser storage', async () => {
+    await startCustomerApp();
     fireEvent.click(screen.getByText('Enter coordinates manually instead'));
     fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '15.8281' } });
     fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '78.0373' } });

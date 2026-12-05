@@ -3,66 +3,63 @@ import type { ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   Activity,
-  AlertTriangle,
   ArrowRight,
   BadgeCheck,
-  Banknote,
-  Bell,
   BriefcaseBusiness,
-  Check,
   CheckCircle2,
-  ChevronRight,
   CircleAlert,
-  CircleDollarSign,
   Clock3,
   Droplets,
   FileCheck2,
   Hammer,
   Headphones,
-  HeartHandshake,
   Home,
   Languages,
   LayoutDashboard,
   LockKeyhole,
-  MapPin,
   MessageSquare,
   Mic,
   Moon,
   MoreHorizontal,
-  PhoneCall,
   Plus,
   Radio,
-  Search,
   Settings2,
   Shield,
   ShieldCheck,
   Siren,
   Sparkles,
   Sun,
-  UserRoundCheck,
-  UsersRound,
   Volume2,
+  MapPin,
   Wrench,
   X,
   Zap,
 } from 'lucide-react';
-import { classifyIssue, createId, parseQuote, validateJobDraft } from './lib/domain';
+import { classifyIssue, createId, validateJobDraft } from './lib/domain';
 import type { Language, PersistedState, ServiceJob } from './lib/domain';
 import type { WorkerRecommendation } from './lib/recommendations';
 import { loadState, saveState } from './lib/persistence';
-import { browserSpeechRecognitionAvailable, audioRecordingAvailable, speakText, startAudioRecording, startBrowserSpeechRecognition } from './lib/speech';
+import { browserSpeechRecognitionAvailable, audioRecordingAvailable, startAudioRecording, startBrowserSpeechRecognition } from './lib/speech';
 import { aiServerConfigured, requestJobExtraction, requestPhotoClassificationFile, requestTranscriptionBlob } from './lib/ai-client';
 import { languageCode } from './lib/ai';
 import type { PhotoClassification } from './lib/ai';
 import { backendStatus, supabaseConfigured } from './lib/supabase';
-import { acceptJob, cancelJob, createJobWithPhotos, findMatchingWorkers, getCurrentProfile, getSession, onAuthStateChange, selectRecommendedWorker, signInWithOtp, signOut, subscribeToJob, submitQuote, uploadCustomerPhoto, verifyOtp } from './lib/backend';
+import { cancelJob, createJobWithPhotos, findMatchingWorkers, getCurrentProfile, getSession, onAuthStateChange, selectRecommendedWorker, signInWithOtp, signOut, subscribeToJob, uploadCustomerPhoto, verifyOtp } from './lib/backend';
 import { parseCoordinates, requestDeviceLocation } from './lib/location';
 import type { PrivateLocation } from './lib/location';
 import { getOrCreateClientRequestId, renewClientRequestId } from './lib/request-id';
 import type { Profile } from './lib/backend';
+import { Onboarding } from './components/Onboarding';
+import { AuthGate } from './components/AuthGate';
 
 type Role = 'customer' | 'worker' | 'admin';
-type View = 'overview' | 'requests' | 'safety' | 'verification' | 'jobs' | 'earnings';
+type View = 'overview' | 'requests' | 'safety' | 'verification' | 'jobs';
+type OnboardingStep = 'welcome' | 'role' | 'complete';
+const ONBOARDING_KEY = 'skillsetu-onboarding-complete-v1';
+
+function hasCompletedOnboarding(): boolean {
+  try { return window.localStorage.getItem(ONBOARDING_KEY) === 'yes'; } catch { return false; }
+}
 
 const copy = {
   EN: {
@@ -71,7 +68,6 @@ const copy = {
     safety: 'Safety center',
     overview: 'Overview',
     jobs: 'Job alerts',
-    earnings: 'Earnings',
     verification: 'Verification',
     liveJobs: 'Live jobs',
     profile: 'Profile & settings',
@@ -85,7 +81,6 @@ const copy = {
     safety: 'భద్రత కేంద్రం',
     overview: 'అవలోకనం',
     jobs: 'పని అలర్ట్‌లు',
-    earnings: 'ఆదాయం',
     verification: 'ధృవీకరణ',
     liveJobs: 'లైవ్ పనులు',
     profile: 'ప్రొఫైల్ & సెట్టింగ్స్',
@@ -99,7 +94,6 @@ const copy = {
     safety: 'सुरक्षा केंद्र',
     overview: 'ओवरव्यू',
     jobs: 'जॉब अलर्ट',
-    earnings: 'कमाई',
     verification: 'सत्यापन',
     liveJobs: 'लाइव जॉब्स',
     profile: 'प्रोफ़ाइल और सेटिंग्स',
@@ -121,13 +115,13 @@ const initialJob: ServiceJob = {
   id: createId(),
   createdAt: new Date().toISOString(),
   trade: 'Plumbing',
-  issue: 'Kitchen tap is leaking continuously',
+  issue: '',
   urgency: 'High',
   language: 'Telugu detected',
   status: 'draft',
   safetyFlag: false,
   safetyReasons: [],
-  locality: 'Private service area',
+  locality: '',
   inputSource: 'manual',
   classificationSource: 'manual',
 };
@@ -138,6 +132,7 @@ function App() {
   const [authReady, setAuthReady] = useState(!supabaseConfigured);
   const [storedState] = useState<PersistedState>(() => loadState());
   const [role, setRole] = useState<Role>('customer');
+  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>(() => hasCompletedOnboarding() ? 'complete' : 'welcome');
   const [language, setLanguage] = useState<Language>(() => storedState.language);
   const [isDark, setIsDark] = useState(() => storedState.isDark);
   const [activeView, setActiveView] = useState<View>('overview');
@@ -148,9 +143,6 @@ function App() {
   const [selectedCategory, setSelectedCategory] = useState(() => storedState.selectedCategory);
   const [job, setJob] = useState<ServiceJob>(() => storedState.activeJob ?? initialJob);
   const [isPublished, setIsPublished] = useState(() => Boolean(storedState.activeJob));
-  const [available, setAvailable] = useState(() => storedState.workerAvailable);
-  const [accepted, setAccepted] = useState(() => Boolean(storedState.workerAcceptedJobId));
-  const [quote, setQuote] = useState(() => storedState.workerQuote === null ? '' : String(storedState.workerQuote));
   const [typedIssue, setTypedIssue] = useState(() => storedState.typedIssue);
   const [photoName, setPhotoName] = useState(() => storedState.activeJob?.photoName ?? '');
   const [photoError, setPhotoError] = useState('');
@@ -168,7 +160,6 @@ function App() {
   const [manualLongitude, setManualLongitude] = useState('');
   const [locationState, setLocationState] = useState<'idle' | 'requesting' | 'ready' | 'denied' | 'error'>('idle');
   const [showTypedFallback, setShowTypedFallback] = useState(false);
-  const [reviewedWorkerIds, setReviewedWorkerIds] = useState(() => storedState.reviewedWorkerIds);
   const [toast, setToast] = useState('');
   const speechRef = useRef<ReturnType<typeof startBrowserSpeechRecognition>>(null);
   const audioRecorderRef = useRef<Awaited<ReturnType<typeof startAudioRecording>>>(null);
@@ -205,13 +196,13 @@ function App() {
       typedIssue,
       transcript: hasTranscript ? job.issue : '',
       activeJob: isPublished ? job : null,
-      workerAvailable: available,
-      workerAcceptedJobId: accepted ? job.id : null,
-      workerQuote: parseQuote(quote),
-      notificationCount: storedState.notificationCount,
-      reviewedWorkerIds,
+      workerAvailable: false,
+      workerAcceptedJobId: null,
+      workerQuote: null,
+      notificationCount: 0,
+      reviewedWorkerIds: [],
     });
-  }, [language, isDark, selectedCategory, typedIssue, hasTranscript, job, isPublished, available, accepted, quote, reviewedWorkerIds, storedState.notificationCount]);
+  }, [language, isDark, selectedCategory, typedIssue, hasTranscript, job, isPublished]);
 
   useEffect(() => {
     const handleOnline = () => { setIsOnline(true); setVoiceState('idle'); };
@@ -250,10 +241,16 @@ function App() {
     window.setTimeout(() => setToast(''), 2800);
   };
 
-  const changeRole = (nextRole: Role) => {
+  const changeRole = (nextRole: 'customer' | 'worker') => {
     setRole(nextRole);
     setActiveView('overview');
-    showToast(nextRole === 'customer' ? 'Customer view ready' : nextRole === 'worker' ? 'Worker view ready' : 'Admin view ready');
+    showToast(nextRole === 'customer' ? 'Customer view ready' : 'Worker view ready');
+  };
+
+  const finishRoleChoice = (nextRole: 'customer' | 'worker') => {
+    setRole(nextRole);
+    setOnboardingStep('complete');
+    try { window.localStorage.setItem(ONBOARDING_KEY, 'yes'); } catch { /* Onboarding can continue when storage is unavailable. */ }
   };
 
   const applyDescription = (text: string, source: 'speech' | 'typed') => {
@@ -369,7 +366,7 @@ function App() {
     const result = await selectRecommendedWorker(job.id, workerId);
     if (result.error) { showToast(`Worker preference could not be saved: ${result.error.message}`); return; }
     setSelectedWorkerId(workerId);
-    showToast('Preference saved. This does not assign a worker; a quote and your acceptance are still required.');
+    showToast('Preference saved. This does not assign a worker.');
   };
 
   const requestLocation = async () => {
@@ -436,21 +433,6 @@ function App() {
     showToast('Request cancelled on this device.');
   };
 
-  const acceptWorkerJob = async () => {
-    if (job.safetyFlag || job.status !== 'searching') { showToast('Only an ordinary searching request can be accepted.'); return; }
-    const parsedQuote = parseQuote(quote);
-    if (parsedQuote === null) { showToast('Enter a valid visit quote between ₹0 and ₹100,000.'); return; }
-    if (supabaseConfigured && isPublished && !job.id.startsWith('job_')) {
-      const submitted = await submitQuote(job.id, parsedQuote);
-      if (submitted.error || !submitted.data) { showToast(`Cloud quote failed: ${submitted.error?.message ?? 'No quote was returned.'}`); return; }
-      const acceptedRemote = await acceptJob(job.id, submitted.data.id);
-      if (acceptedRemote.error) { showToast(`Cloud acceptance failed: ${acceptedRemote.error.message}`); return; }
-    }
-    setQuote(String(parsedQuote));
-    setAccepted(true);
-    setJob((current: ServiceJob) => ({ ...current, status: 'accepted' }));
-    showToast('Job accepted locally. A configured backend is required to notify the customer.');
-  };
 
   const resetDraft = () => {
     setActiveView('overview');
@@ -493,13 +475,9 @@ function App() {
     setPhotoName(selected.map((file) => file.name).join(', '));
   };
 
-  const reviewWorker = (id: string) => {
-    setReviewedWorkerIds((current) => current.includes(id) ? current : [...current, id]);
-    showToast('Review marked locally. Admin-authenticated persistence requires Supabase.');
-  };
-
-  if (supabaseConfigured && !authReady) return <AuthGate loading />;
-  if (supabaseConfigured && !session) return <AuthGate />;
+  if (onboardingStep !== 'complete') return <Onboarding step={onboardingStep} language={language} isDark={isDark} onLanguageChange={setLanguage} onThemeToggle={() => setIsDark((value) => !value)} onContinue={() => setOnboardingStep(onboardingStep === 'welcome' ? 'role' : 'welcome')} onChooseRole={finishRoleChoice} />;
+  if (supabaseConfigured && !authReady) return <AuthGate configured loading language={language} isDark={isDark} onLanguageChange={setLanguage} onThemeToggle={() => setIsDark((value) => !value)} onRequestOtp={signInWithOtp} onVerifyOtp={verifyOtp} />;
+  if (supabaseConfigured && !session) return <AuthGate configured language={language} isDark={isDark} onLanguageChange={setLanguage} onThemeToggle={() => setIsDark((value) => !value)} onRequestOtp={signInWithOtp} onVerifyOtp={verifyOtp} />;
 
   return (
     <div className={`app ${isDark ? 'dark' : ''}`}>
@@ -513,7 +491,6 @@ function App() {
         {supabaseConfigured ? <div className="role-switcher authenticated-role" aria-label="Authenticated role"><span><ShieldCheck size={16} /> {profile?.role ?? 'customer'} account</span><button onClick={() => void signOut()} aria-label="Sign out">Sign out</button></div> : <div className="role-switcher" aria-label="Choose application view">
           <button className={role === 'customer' ? 'active' : ''} onClick={() => changeRole('customer')}><Home size={16} /> Customer</button>
           <button className={role === 'worker' ? 'active' : ''} onClick={() => changeRole('worker')}><BriefcaseBusiness size={16} /> Worker</button>
-          <button className={role === 'admin' ? 'active' : ''} onClick={() => changeRole('admin')}><ShieldCheck size={16} /> Admin</button>
         </div>}
 
         <nav className="sidebar-nav" aria-label="Main navigation">
@@ -524,82 +501,47 @@ function App() {
           </>}
           {role === 'worker' && <>
             <NavItem icon={<LayoutDashboard size={18} />} label={t.overview} active={activeView === 'overview'} onClick={() => setActiveView('overview')} />
-            <NavItem icon={<Radio size={18} />} label={t.jobs} active={activeView === 'jobs'} onClick={() => setActiveView('jobs')} badge="2" />
-            <NavItem icon={<Banknote size={18} />} label={t.earnings} active={activeView === 'earnings'} onClick={() => setActiveView('earnings')} />
+            <NavItem icon={<Radio size={18} />} label={t.jobs} active={activeView === 'jobs'} onClick={() => setActiveView('jobs')} />
           </>}
           {role === 'admin' && <>
             <NavItem icon={<LayoutDashboard size={18} />} label={t.overview} active={activeView === 'overview'} onClick={() => setActiveView('overview')} />
-            <NavItem icon={<FileCheck2 size={18} />} label={t.verification} active={activeView === 'verification'} onClick={() => setActiveView('verification')} badge="6" />
+            <NavItem icon={<FileCheck2 size={18} />} label={t.verification} active={activeView === 'verification'} onClick={() => setActiveView('verification')} />
             <NavItem icon={<Activity size={18} />} label={t.liveJobs} active={activeView === 'jobs'} onClick={() => setActiveView('jobs')} />
           </>}
         </nav>
 
         <div className="sidebar-spacer" />
-        <div className="pilot-note">
-          <div className="pilot-note-icon"><HeartHandshake size={18} /></div>
-          <div><strong>Kurnool pilot</strong><p>Fee-free for independent workers</p></div>
-          <ChevronRight size={15} />
-        </div>
-        <button className="profile-mini" onClick={() => showToast('Profile settings are available in the production app')}>
-          <div className="avatar avatar-navy">CV</div><span><strong>Vasanth C.</strong><small>{role === 'customer' ? 'Customer account' : role === 'worker' ? 'Worker demo account' : 'Operations admin'}</small></span><MoreHorizontal size={18} />
+        <button className="profile-mini" onClick={() => showToast('Profile settings are not available in this preview')}>
+          <div className="avatar avatar-navy">SS</div><span><strong>Skill Setu</strong><small>{role === 'customer' ? 'Customer view' : role === 'worker' ? 'Worker view' : 'Admin view'}</small></span><MoreHorizontal size={18} />
         </button>
       </aside>
 
       <main className="main-content">
         <header className="topbar">
           <div className="mobile-brand"><div className="brand-mark small" aria-hidden="true"><span /><span /><span /></div><strong>skill setu</strong></div>
-            <div className="breadcrumbs"><span>Tuesday, 27 May 2026</span><span className="dot-sep">·</span><span className="location"><MapPin size={14} /> Kurnool, Andhra Pradesh</span><span className="persistence-note" title={backendStatus}>{supabaseConfigured ? 'Cloud adapter configured' : 'Local device mode'}</span></div>
+            <div className="breadcrumbs"><span className="persistence-note" title={backendStatus}>{supabaseConfigured ? 'Cloud backend configured' : 'Local device mode'}</span></div>
           <div className="topbar-actions">
             <button className="language-toggle" onClick={() => setLanguage(language === 'EN' ? 'TE' : language === 'TE' ? 'HI' : 'EN')} aria-label="Change language"><Languages size={17} /><span>{language}</span></button>
             <button className="icon-button" onClick={() => setIsDark(!isDark)} aria-label={isDark ? 'Use light theme' : 'Use dark theme'}>{isDark ? <Sun size={18} /> : <Moon size={18} />}</button>
-            <button className="icon-button notification-button" onClick={() => showToast('You have 2 new updates')} aria-label="View notifications"><Bell size={18} /><i /></button>
           </div>
         </header>
 
         <div className="content-wrap">
           {role === 'customer' && <CustomerView {...{ activeView, t, hasTranscript, isRecording, voiceState, selectedCategory, chooseCategory, startVoiceCapture, job, setJob, isPublished, publishRequest, showToast, typedIssue, setTypedIssue, showTypedFallback, setShowTypedFallback, applyDescription, photoName, setPhotoName, photoError, setPhotoError, photoPreviews, photoClassification, photoBusy, needsClarification, handlePhotoFiles, cancelRequest, resetDraft, recommendations, recommendationsBusy, recommendationsError, selectedWorkerId, chooseRecommendedWorker, privateLocation, setPrivateLocation, manualLatitude, setManualLatitude, manualLongitude, setManualLongitude, locationState, setLocationState, requestLocation, useManualLocation }} />}
-          {role === 'worker' && <WorkerView {...{ activeView, available, setAvailable, accepted, quote, setQuote, acceptWorkerJob, showToast }} />}
-          {role === 'admin' && <AdminView {...{ activeView, showToast, reviewWorker }} />}
+          {role === 'worker' && <WorkerView activeView={activeView} />}
+          {role === 'admin' && <AdminView />}
         </div>
       </main>
 
       <nav className="mobile-nav" aria-label="Mobile navigation">
         <button className={activeView === 'overview' ? 'active' : ''} onClick={() => setActiveView('overview')}><LayoutDashboard size={20} /><span>{role === 'customer' ? t.home : t.overview}</span></button>
         <button className={activeView === (role === 'admin' ? 'verification' : role === 'worker' ? 'jobs' : 'requests') ? 'active' : ''} onClick={() => setActiveView(role === 'admin' ? 'verification' : role === 'worker' ? 'jobs' : 'requests')}><Radio size={20} /><span>{role === 'admin' ? t.verification : role === 'worker' ? t.jobs : t.requests}</span></button>
-        <button className={activeView === (role === 'admin' ? 'jobs' : role === 'worker' ? 'earnings' : 'safety') ? 'active' : ''} onClick={() => setActiveView(role === 'admin' ? 'jobs' : role === 'worker' ? 'earnings' : 'safety')}><Siren size={20} /><span>{role === 'customer' ? t.safety : role === 'worker' ? t.earnings : t.liveJobs}</span></button>
+        {role !== 'worker' && <button className={activeView === (role === 'admin' ? 'jobs' : 'safety') ? 'active' : ''} onClick={() => setActiveView(role === 'admin' ? 'jobs' : 'safety')}><Siren size={20} /><span>{role === 'customer' ? t.safety : t.liveJobs}</span></button>}
       </nav>
 
       {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button onClick={() => setToast('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
     </div>
   );
-}
-
-function AuthGate({ loading = false }: { loading?: boolean }) {
-  const [phone, setPhone] = useState('');
-  const [otp, setOtp] = useState('');
-  const [sent, setSent] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-
-  const requestOtp = async () => {
-    setBusy(true);
-    const result = await signInWithOtp(phone);
-    setBusy(false);
-    if (result.error) { setMessage(result.error.message); return; }
-    setSent(true);
-    setMessage('OTP sent by the configured Supabase provider.');
-  };
-
-  const confirmOtp = async () => {
-    setBusy(true);
-    const result = await verifyOtp(phone, otp);
-    setBusy(false);
-    if (result.error) { setMessage(result.error.message); return; }
-    setMessage('Signed in. Loading your protected workspace…');
-  };
-
-  if (loading) return <div className="auth-gate"><div className="auth-card card"><span className="eyebrow">SECURE SIGN-IN</span><h1>Loading your session</h1><p>Checking the configured Supabase session.</p></div></div>;
-  return <div className="auth-gate"><div className="auth-card card"><div className="brand-lockup"><div className="brand-mark" aria-hidden="true"><span /><span /><span /></div><strong>skill setu</strong></div><span className="eyebrow">SECURE SIGN-IN</span><h1>Use your phone to continue</h1><p>This workspace is protected by Supabase Auth. No demo role switch is available while the backend is configured.</p><label htmlFor="auth-phone">Phone number</label><input id="auth-phone" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+919876543210" inputMode="tel" autoComplete="tel" />{sent && <><label htmlFor="auth-otp">Six-digit OTP</label><input id="auth-otp" value={otp} onChange={(event) => setOtp(event.target.value)} placeholder="123456" inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></>}<button className="primary-button" disabled={busy} onClick={() => void (sent ? confirmOtp() : requestOtp())}>{busy ? 'Please wait…' : sent ? 'Verify OTP' : 'Send OTP'}</button>{message && <p className="auth-message" role="status">{message}</p>}<small>OTP delivery, rate limits and phone provider configuration are managed by the Supabase project.</small></div></div>;
 }
 
 function NavItem({ icon, label, active, onClick, badge }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void; badge?: string }) {
@@ -611,8 +553,7 @@ function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, s
   if (activeView === 'requests') return <><CustomerRequests isPublished={isPublished} job={job} onNew={resetDraft} onCancel={cancelRequest} /><RecommendationsPanel isPublished={isPublished} safety={job.safetyFlag} workers={recommendations} loading={recommendationsBusy} error={recommendationsError} selectedWorkerId={selectedWorkerId} onSelect={chooseRecommendedWorker} /></>;
   return <>
     <section className="page-heading">
-      <div><div className="eyebrow">CUSTOMER HOME <span className="live-dot" /> DEMO MODE</div><h1>Good morning, Vasanth <span className="wave">✦</span></h1><p>Tell us what went wrong. We’ll help you find trusted local help, without the runaround.</p></div>
-      <button className="secondary-button" onClick={() => showToast('A family member can assist with this request')}><UsersRound size={17} /> Family-assisted mode</button>
+      <div><div className="eyebrow">CUSTOMER HOME</div><h1>What do you need help with?</h1><p>Describe a service need, review the details, and choose whether to continue.</p></div>
     </section>
 
     <section className="hero-grid">
@@ -624,9 +565,9 @@ function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, s
             <span className="record-ring" />{isRecording ? <Radio size={31} /> : <Mic size={31} />}<small>{isRecording ? 'Listening…' : 'Tap to speak'}</small>
           </button>
         </div>
-        <div className="voice-hint"><Volume2 size={16} /><span>Try saying “Kitchen tap is leaking continuously”</span><span className="hint-lang">తెలుగు · हिंदी</span></div>
+        <div className="voice-hint"><Volume2 size={16} /><span>Describe the issue in Telugu, Hindi or English.</span></div>
         {voiceState !== 'idle' && <div className={`voice-state ${voiceState}`} role="status"><span>{voiceState === 'listening' ? (aiServerConfigured() && audioRecordingAvailable() ? 'Recording… tap again to transcribe securely.' : 'Listening… keep speaking naturally.') : voiceState === 'processing' ? 'Transcribing securely…' : voiceState === 'offline' ? 'Offline: voice provider unavailable. Your typed draft still works.' : 'Voice unavailable right now. Your typed draft still works.'}</span>{voiceState !== 'listening' && voiceState !== 'processing' && <button className="ghost-button" onClick={() => void startVoiceCapture()}>Try again</button>}</div>}
-        {(showTypedFallback || hasTranscript) && <div className="transcript-block"><div className="transcript-head"><div><span className="status-dot green" /> {hasTranscript ? 'DESCRIPTION READY' : 'TYPE YOUR ISSUE'} <span className="confidence">Local rules only</span></div><button onClick={() => setShowTypedFallback(!showTypedFallback)}><MessageSquare size={14} /> {showTypedFallback ? 'Hide' : 'Edit words'}</button></div><textarea aria-label="Issue description" value={typedIssue} onChange={(e) => setTypedIssue(e.target.value)} onBlur={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')} placeholder="Example: Kitchen tap is leaking continuously" rows={3} /><button className="ghost-button" onClick={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')}>Structure description</button></div>}
+        {(showTypedFallback || hasTranscript) && <div className="transcript-block"><div className="transcript-head"><div><span className="status-dot green" /> {hasTranscript ? 'DESCRIPTION READY' : 'TYPE YOUR ISSUE'} <span className="confidence">Local rules only</span></div><button onClick={() => setShowTypedFallback(!showTypedFallback)}><MessageSquare size={14} /> {showTypedFallback ? 'Hide' : 'Edit words'}</button></div><textarea aria-label="Issue description" value={typedIssue} onChange={(e) => setTypedIssue(e.target.value)} onBlur={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')} placeholder="Describe the issue in your own words" rows={3} /><button className="ghost-button" onClick={() => typedIssue.trim() && applyDescription(typedIssue, 'typed')}>Structure description</button></div>}
         <div className="photo-input"><label htmlFor="issue-photo">Optional issue photos</label><input id="issue-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple onChange={(e) => void handlePhotoFiles(e.target.files)} /><small>{photoName ? `${photoPreviews.length} photo${photoPreviews.length === 1 ? '' : 's'} selected. Images are not stored in local storage.` : 'Capture with camera or choose from your gallery. Up to three JPG, PNG or WEBP images.'}</small>{photoPreviews.length > 0 && <div className="photo-preview-grid" aria-label="Selected photo previews">{photoPreviews.map((src: string, index: number) => <img key={src} src={src} alt={`Selected issue photo ${index + 1}`} />)}</div>}{photoBusy && <span className="form-status" role="status">Checking the visible image securely…</span>}{photoClassification && <div className="photo-review" role="status"><strong>Assistive observation: {photoClassification.candidateCategory}</strong><span>{photoClassification.observations.join('. ')}</span><small>{photoClassification.confidence < 0.6 || photoClassification.needsHumanReview ? 'Uncertain — review and edit the category and description manually.' : 'Review this suggestion before confirming.'}</small><em>{photoClassification.disclaimer}</em></div>}{photoError && <span className="form-error">{photoError}</span>}</div>
         <section className="location-consent" aria-labelledby="location-heading">
           <div><span className="section-label"><LockKeyhole size={14} /> PRIVATE MATCHING LOCATION</span><h3 id="location-heading">Where should workers travel?</h3><p>We use your coordinates only to check worker service areas and calculate an approximate distance. Your exact coordinates stay in a private database record and are not shown to workers. Nothing is collected until you choose one of the options below.</p></div>
@@ -642,7 +583,7 @@ function CustomerView({ activeView, t, hasTranscript, isRecording, voiceState, s
       </div>
       <div className="side-stack">
         <div className="safety-card card"><div className="safety-icon"><Shield size={22} /></div><div><span className="section-label">SAFETY FIRST</span><h3>Something dangerous?</h3><p>Gas smell, fire or live wires need emergency guidance—not a normal booking.</p><button className="text-button" onClick={() => showToast('Safety center opened from the sidebar')}>Open safety center <ArrowRight size={15} /></button></div></div>
-        <div className="trust-card card"><div className="trust-header"><div><span className="section-label">WHY SETU</span><h3>Help that feels accountable</h3></div><HeartHandshake size={22} /></div><div className="trust-row"><span><UserRoundCheck size={17} /> In-person checks</span><strong>100%</strong></div><div className="trust-row"><span><CircleDollarSign size={17} /> Worker commission</span><strong>₹0</strong></div><div className="trust-row"><span><LockKeyhole size={17} /> Address shared</span><strong>After accept</strong></div></div>
+        <div className="trust-card card"><div className="trust-header"><div><span className="section-label">PRIVACY</span><h3>Your exact address stays private</h3></div><LockKeyhole size={22} /></div><p>Exact customer addresses are not shown to workers.</p></div>
       </div>
     </section>
 
@@ -667,44 +608,25 @@ function RecommendationsPanel({ isPublished, safety, workers: candidates, loadin
       <p className="no-rating-note">No rating shown: genuine rating data is not available from this integration.</p>
       <button className={selectedWorkerId === worker.workerId ? 'secondary-button selected-worker' : 'primary-button'} onClick={() => onSelect(worker.workerId)} aria-pressed={selectedWorkerId === worker.workerId}>{selectedWorkerId === worker.workerId ? 'Preference saved' : 'Prefer this worker'}</button>
     </article>)}</div>
-    {selectedWorkerId && <p className="preference-note" role="status">Your preference is non-binding. The worker must still submit a quote and you must accept it; no assignment was made.</p>}
+    {selectedWorkerId && <p className="preference-note" role="status">Your preference is non-binding. It does not assign a worker.</p>}
   </section>;
 }
 
 function CustomerRequests({ isPublished, job, onNew, onCancel }: { isPublished: boolean; job: ServiceJob; onNew: () => void; onCancel: () => void }) {
   const safety = job.status === 'safety_escalated';
-  return <><section className="page-heading"><div><div className="eyebrow">CUSTOMER HOME</div><h1>My requests</h1><p>Keep an eye on active help and see what’s already been completed.</p></div><button className="primary-button" onClick={onNew}><Plus size={17} /> New request</button></section><div className="request-layout"><div className="request-main">{isPublished ? <div className="active-request card"><div className="request-status-line"><span className={`status-pill ${safety ? 'review' : 'searching'}`}><span /> {safety ? 'Safety review required' : job.status}</span><span className="request-time">Just now · Request #SS-2048</span></div><div className="request-title"><div className="category-icon teal"><Droplets size={21} /></div><div><h2>{job.issue}</h2><p>{job.trade} · {job.urgency} urgency · {job.language}</p></div><MoreHorizontal size={20} /></div>{safety ? <div className="matching-note"><div className="pulse-icon"><Siren size={17} /></div><div><strong>Ordinary matching is blocked</strong><p>Review the safety center guidance and contact emergency services if there is immediate danger.</p></div></div> : <><div className="progress-track"><div className="progress-step done"><span><Check size={13} /></span><small>Request saved</small></div><div className="progress-line active" /><div className="progress-step current"><span><Search size={13} /></span><small>Finding nearby</small></div><div className="progress-line" /><div className="progress-step"><span><UserRoundCheck size={13} /></span><small>Worker accepts</small></div><div className="progress-line" /><div className="progress-step"><span><CheckCircle2 size={13} /></span><small>Complete</small></div></div><div className="matching-note"><div className="pulse-icon"><Radio size={17} /></div><div><strong>Local preview only</strong><p>A configured backend is required to alert verified workers.</p></div><Clock3 size={18} /></div></>}<div className="request-actions"><button className="secondary-button" onClick={() => window.alert('Demo only: support handoff would open here.')}><PhoneCall size={16} /> Call support</button>{!safety && <button className="ghost-button" onClick={onCancel}><X size={16} /> Cancel request</button>}</div></div> : <div className="empty-request card"><div className="empty-illustration"><Radio size={28} /></div><h2>No active requests</h2><p>When you ask for help, your live status and worker match will show here.</p><button className="primary-button" onClick={onNew}><Plus size={17} /> Create a request</button></div>}<div className="section-heading compact"><div><span className="eyebrow">PAST ACTIVITY</span><h2>Recent requests</h2></div></div><div className="history-row card"><div className="category-icon orange"><Zap size={18} /></div><div><strong>Switchboard repair</strong><p>Electrician · 16 May 2026</p></div><span className="status-pill complete"><Check size={13} /> Completed</span><ChevronRight size={18} /></div><div className="history-row card"><div className="category-icon violet"><Hammer size={18} /></div><div><strong>Loose cupboard hinge</strong><p>Carpenter · 04 Apr 2026</p></div><span className="status-pill complete"><Check size={13} /> Completed</span><ChevronRight size={18} /></div></div><aside className="request-aside"><div className="small-trust-card card"><ShieldCheck size={22} /><h3>Your privacy, built in</h3><p>Workers see your locality and request details first. Your exact address is shared only after you accept a match.</p><div className="mini-rule" /><span><LockKeyhole size={14} /> Private by default</span></div><div className="help-card card"><Headphones size={20} /><div><strong>Need help speaking?</strong><p>A family member or Setu support can help you create a request.</p></div><ArrowRight size={17} /></div></aside></div></>;
+  return <><section className="page-heading"><div><div className="eyebrow">CUSTOMER HOME</div><h1>My requests</h1><p>Requests saved on this device appear here.</p></div><button className="primary-button" onClick={onNew}><Plus size={17} /> New request</button></section><div className="request-layout"><div className="request-main">{isPublished ? <div className="active-request card"><div className="request-status-line"><span className={`status-pill ${safety ? 'review' : 'searching'}`}><span /> {safety ? 'Safety review required' : 'Saved on this device'}</span></div><div className="request-title"><div className="category-icon teal"><Wrench size={21} /></div><div><h2>{job.issue}</h2><p>{job.trade} · {job.urgency} urgency · {job.language}</p></div></div>{safety ? <div className="matching-note"><div className="pulse-icon"><Siren size={17} /></div><div><strong>Ordinary matching is blocked</strong><p>Review the safety center guidance and contact emergency services if there is immediate danger.</p></div></div> : <div className="matching-note"><div className="pulse-icon"><Radio size={17} /></div><div><strong>Local device preview</strong><p>No workers were contacted. A configured backend is required for matching.</p></div></div>}<div className="request-actions">{!safety && <button className="ghost-button" onClick={onCancel}><X size={16} /> Cancel request</button>}</div></div> : <div className="empty-request card"><div className="empty-illustration"><Radio size={28} /></div><h2>No active requests</h2><p>Requests you create on this device will appear here.</p><button className="primary-button" onClick={onNew}><Plus size={17} /> Create a request</button></div>}<div className="section-heading compact"><div><span className="eyebrow">REQUEST HISTORY</span><h2>Past requests</h2></div></div><div className="empty-request card"><p>No past requests are available in this preview.</p></div></div><aside className="request-aside"><div className="small-trust-card card"><ShieldCheck size={22} /><h3>Your privacy, built in</h3><p>Your exact address is never shown to workers.</p><div className="mini-rule" /><span><LockKeyhole size={14} /> Private by default</span></div><div className="help-card card"><Headphones size={20} /><div><strong>Need help speaking?</strong><p>A family member may assist you with describing a request.</p></div></div></aside></div></>;
 }
-
 function CustomerSafety({ onBack }: { onBack: () => void }) {
   const dangers = [{ icon: Zap, title: 'Live wires or shock', body: 'Switch off the main power only if it is safe. Do not touch exposed wires.' }, { icon: CircleAlert, title: 'Gas smell or leak', body: 'Do not light a match or operate switches. Move outside and call emergency services.' }, { icon: Siren, title: 'Fire or structural danger', body: 'Leave the area immediately. Ordinary worker matching is not an emergency response.' }];
-  return <><section className="page-heading"><div><div className="eyebrow">SAFETY CENTER</div><h1>When something feels unsafe</h1><p>Skill Setu can help you find a worker, but it is not a replacement for emergency services.</p></div><button className="secondary-button" onClick={onBack}><ArrowRight size={16} className="rotate-180" /> Back to home</button></section><div className="emergency-banner"><div className="emergency-badge"><Siren size={21} /></div><div><strong>If there is immediate danger</strong><p>Move away, warn others nearby, and contact your local emergency service. Do not wait for a worker match.</p></div><button className="danger-button" onClick={() => window.alert('Demo only: emergency call handoff would open here.')}>Call emergency help</button></div><div className="danger-grid">{dangers.map(({ icon: Icon, title, body }) => <div className="danger-card card" key={title}><div className="danger-icon"><Icon size={20} /></div><h3>{title}</h3><p>{body}</p><button className="text-button">Read guidance <ArrowRight size={15} /></button></div>)}</div><div className="safety-principles card"><div><span className="section-label">SETU PROMISE</span><h2>Human confirmation stays in the loop.</h2><p>AI can help translate or structure what you say. It never authorizes payments, verifies identity, or makes a safety-critical decision on its own.</p></div><div className="principle-list"><span><CheckCircle2 size={17} /> Confirm before publish</span><span><CheckCircle2 size={17} /> Escalate dangerous jobs</span><span><CheckCircle2 size={17} /> Report or block abuse</span></div></div></>;
+  return <><section className="page-heading"><div><div className="eyebrow">SAFETY CENTER</div><h1>When something feels unsafe</h1><p>Skill Setu can help you find a worker, but it is not a replacement for emergency services.</p></div><button className="secondary-button" onClick={onBack}><ArrowRight size={16} className="rotate-180" /> Back to home</button></section><div className="emergency-banner"><div className="emergency-badge"><Siren size={21} /></div><div><strong>If there is immediate danger</strong><p>Move away, warn others nearby, and contact your local emergency service. Do not wait for a worker match. This preview cannot place calls.</p></div></div><div className="danger-grid">{dangers.map(({ icon: Icon, title, body }) => <div className="danger-card card" key={title}><div className="danger-icon"><Icon size={20} /></div><h3>{title}</h3><p>{body}</p></div>)}</div><div className="safety-principles card"><div><span className="section-label">SETU PROMISE</span><h2>Human confirmation stays in the loop.</h2><p>AI can help translate or structure what you say. It does not make safety-critical decisions on its own.</p></div><div className="principle-list"><span><CheckCircle2 size={17} /> Confirm before publish</span><span><CheckCircle2 size={17} /> Escalate dangerous jobs</span><span><CheckCircle2 size={17} /> Report or block abuse</span></div></div></>;
 }
 
-function WorkerView({ activeView, available, setAvailable, accepted, quote, setQuote, acceptWorkerJob, showToast }: { activeView: View; available: boolean; setAvailable: (value: boolean) => void; accepted: boolean; quote: string; setQuote: (value: string) => void; acceptWorkerJob: () => void; showToast: (message: string) => void }) {
-  if (activeView === 'earnings') return <WorkerEarnings />;
-  return <><section className="page-heading"><div><div className="eyebrow">WORKER CONSOLE <span className="live-dot" /> LOCAL PREVIEW</div><h1>Good morning, Ramesh</h1><p>Fair work, clear requests, and no commission on what you earn.</p></div><div className={`availability-toggle ${available ? 'on' : ''}`} onClick={() => { setAvailable(!available); showToast(!available ? 'You are now available for nearby jobs' : 'You are now marked unavailable'); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setAvailable(!available); } }} role="switch" aria-checked={available} tabIndex={0}><span /><div><strong>{available ? 'Available for jobs' : 'Unavailable'}</strong><small>{available ? 'Receiving nearby alerts' : 'Alerts are paused'}</small></div></div></section><div className="worker-stats"><StatCard label="This month" value="₹18,640" detail="+12% vs last month" icon={<Banknote size={18} />} tone="teal" /><StatCard label="Jobs completed" value="24" detail="4.9 average rating" icon={<CheckCircle2 size={18} />} tone="orange" /><StatCard label="Your response" value="94%" detail="Top 10% in Kurnool" icon={<Activity size={18} />} tone="purple" /></div><div className="worker-console-grid"><div className="job-alert-panel card"><div className="panel-heading"><div><span className="eyebrow">NEARBY JOB ALERT <span className="live-dot" /></span><h2>New request near you</h2></div><span className="status-pill high"><span /> High priority</span></div><div className="alert-job"><div className="job-category-large"><div className="category-icon teal"><Droplets size={22} /></div><div><h3>Kitchen tap is leaking continuously</h3><p>Plumbing · Customer speaks Telugu · 1.2 km away</p></div></div><div className="voice-preview"><Volume2 size={18} /><span>Voice-readable summary</span><button onClick={() => { speakText('New plumbing request. Kitchen tap is leaking continuously. Customer speaks Telugu.', 'EN'); showToast('Browser text-to-speech requested.'); }}>Play summary</button></div><div className="job-detail-grid"><div><span>Suggested visit band</span><strong>₹250 – ₹400</strong></div><div><span>Customer locality</span><strong>Near Nandyal Road</strong></div><div><span>Preferred time</span><strong>Today, before 6 PM</strong></div></div><div className="worker-quote"><div><label htmlFor="quote">Your visit quote</label><p>Be transparent. The customer approves before work begins.</p></div><div className="quote-input"><span>₹</span><input id="quote" value={quote} onChange={(e) => setQuote(e.target.value)} inputMode="numeric" /><span>visit</span></div></div><div className="alert-actions">{accepted ? <div className="accepted-state"><CheckCircle2 size={19} /><div><strong>Job accepted</strong><span>Arrival code and private address unlock after customer approval.</span></div></div> : <><button className="ghost-button" onClick={() => showToast('Job skipped. You will not be penalized in the local preview.')}>Not for me</button><button className="primary-button" onClick={acceptWorkerJob}>Accept this job <ArrowRight size={17} /></button></>}</div></div></div><aside className="worker-side"><div className="no-fee-card card"><div className="no-fee-icon"><CircleDollarSign size={22} /></div><span className="section-label">YOUR MONEY</span><h3>₹0 worker commission</h3><p>You keep the full amount you quote. No listing fees, no surprise deductions.</p><button className="text-button" onClick={() => showToast('Transparent pilot pricing opened')}>How payments work <ArrowRight size={15} /></button></div><div className="worker-support card"><div className="support-top"><Headphones size={19} /><span className="section-label">WORKER SUPPORT</span></div><strong>Need a hand?</strong><p>Talk to Setu support about a job, customer or safety concern.</p><button className="secondary-button" onClick={() => showToast('Support callback requested')}>Request a callback</button></div></aside></div></>;
+function WorkerView({ activeView }: { activeView: View }) {
+  return <><section className="page-heading"><div><div className="eyebrow">WORKER VIEW · PREVIEW</div><h1>{activeView === 'jobs' ? 'Job alerts' : 'Worker overview'}</h1><p>Worker requests and availability are not connected in this preview.</p></div></section><section className="empty-request card"><h2>No worker requests available</h2><p>This preview does not contain sample jobs or worker activity.</p></section></>;
 }
 
-function StatCard({ label, value, detail, icon, tone }: { label: string; value: string; detail: string; icon: ReactNode; tone: string }) {
-  return <div className="stat-card card"><div className={`stat-icon ${tone}`}>{icon}</div><span>{label}</span><strong>{value}</strong><small>{detail}</small></div>;
-}
-
-function WorkerEarnings() {
-  return <><section className="page-heading"><div><div className="eyebrow">WORKER CONSOLE</div><h1>Your earnings</h1><p>Keep the full value of the work you do. This is a transparent pilot view.</p></div><button className="secondary-button"><Banknote size={17} /> Direct UPI pilot</button></section><div className="earnings-hero card"><div><span className="section-label">MAY 2026 · SO FAR</span><h2>₹18,640</h2><p>24 completed jobs · 4.9 average rating</p></div><div className="earnings-chart"><span style={{ height: '34%' }} /><span style={{ height: '48%' }} /><span style={{ height: '42%' }} /><span style={{ height: '66%' }} /><span style={{ height: '58%' }} /><span style={{ height: '82%' }} /><span style={{ height: '73%' }} /></div></div><div className="section-heading compact"><div><span className="eyebrow">RECENT PAYOUTS</span><h2>Completed work</h2></div></div><div className="payout-list card">{[['Tap replacement', '24 May 2026', '₹850'], ['Switchboard repair', '21 May 2026', '₹1,200'], ['Bathroom leak', '18 May 2026', '₹650']].map(([title, date, amount]) => <div className="payout-row" key={title}><div className="category-icon teal"><Check size={16} /></div><div><strong>{title}</strong><p>{date} · Direct UPI pilot</p></div><strong>{amount}</strong><CheckCircle2 size={18} /></div>)}</div></>;
-}
-
-function AdminView({ activeView, showToast, reviewWorker }: { activeView: View; showToast: (message: string) => void; reviewWorker: (id: string) => void }) {
-  if (activeView === 'verification') return <AdminVerification showToast={showToast} reviewWorker={reviewWorker} />;
-  return <><section className="page-heading"><div><div className="eyebrow">OPERATIONS CONTROL ROOM <span className="live-dot" /> SANDBOX</div><h1>Good morning, Anitha</h1><p>Keep the local network safe, responsive and accountable.</p></div><button className="secondary-button" onClick={() => showToast('Audit log export is available in the production admin portal')}><FileCheck2 size={17} /> Export audit log</button></section><div className="admin-metrics"><StatCard label="Active requests" value="18" detail="+4 in the last hour" icon={<Radio size={18} />} tone="teal" /><StatCard label="Workers online" value="42" detail="8 awaiting verification" icon={<UsersRound size={18} />} tone="orange" /><StatCard label="Avg. first response" value="3m 12s" detail="Within pilot target" icon={<Clock3 size={18} />} tone="purple" /><StatCard label="Safety escalations" value="2" detail="Both reviewed today" icon={<Shield size={18} />} tone="red" /></div><div className="admin-grid"><div className="monitor-card card"><div className="panel-heading"><div><span className="eyebrow">LIVE MONITORING</span><h2>Today’s network</h2></div><button className="icon-button"><MoreHorizontal size={18} /></button></div><div className="monitor-list"><MonitorRow status="searching" title="Kitchen tap is leaking continuously" meta="Plumbing · 4 workers alerted · 2m ago" /> <MonitorRow status="active" title="Power point sparking near counter" meta="Electrical · Safety review required · 8m ago" safety /> <MonitorRow status="complete" title="Washing machine not draining" meta="Appliance · Completed by Imran Shaik · 22m ago" /></div><button className="full-link" onClick={() => showToast('Live jobs view opened')}><span>Open full job monitor</span><ArrowRight size={16} /></button></div><div className="admin-side"><div className="queue-card card"><div className="panel-heading"><div><span className="eyebrow">NEEDS ATTENTION</span><h2>Verification queue</h2></div><span className="count-badge">6</span></div><div className="queue-mini"><div className="avatar avatar-coral">MK</div><div><strong>Mahesh Kumar</strong><p>Electrician · 2 docs</p></div><button onClick={() => showToast('Mahesh Kumar opened for review')}><ChevronRight size={17} /></button></div><div className="queue-mini"><div className="avatar avatar-purple">PN</div><div><strong>Priya Naidu</strong><p>Plumber · selfie pending</p></div><button onClick={() => showToast('Priya Naidu opened for review')}><ChevronRight size={17} /></button></div><button className="full-link" onClick={() => showToast('Verification queue opened')}><span>Review queue</span><ArrowRight size={16} /></button></div><div className="adapter-card card"><div className="adapter-head"><div className="adapter-icon"><Radio size={18} /></div><div><span className="section-label">ADAPTER STATUS</span><h3>Notifications</h3></div><span className="status-pill sandbox"><span /> Sandbox</span></div><p>SMS and IVR are mocked in this demo. Provider credentials and DLT approvals are required before pilot launch.</p><div className="adapter-row"><span>Retry queue</span><strong>0 pending</strong></div><div className="adapter-row"><span>Last delivery</span><strong>2 min ago</strong></div></div></div></div></>;
-}
-
-function MonitorRow({ status, title, meta, safety }: { status: 'searching' | 'active' | 'complete'; title: string; meta: string; safety?: boolean }) {
-  return <div className="monitor-row"><div className={`monitor-status ${status}`}><span /></div><div><strong>{title}</strong><p>{meta}</p></div>{safety && <span className="safety-tag"><AlertTriangle size={13} /> safety</span>}<ChevronRight size={17} /></div>;
-}
-
-function AdminVerification({ showToast, reviewWorker }: { showToast: (message: string) => void; reviewWorker: (id: string) => void }) {
-  return <><section className="page-heading"><div><div className="eyebrow">OPERATIONS CONTROL ROOM</div><h1>Verification queue</h1><p>Review documents and in-person checks before a worker becomes visible as verified.</p></div><button className="secondary-button" onClick={() => showToast('Verification policy opened')}><ShieldCheck size={17} /> Verification policy</button></section><div className="verification-banner"><div className="verification-banner-icon"><LockKeyhole size={21} /></div><div><strong>Identity status is admin-controlled</strong><p>Workers cannot change their verification status from the app. Every review action is written to the audit log.</p></div><span className="status-pill secure"><Check size={13} /> RLS ready</span></div><div className="verification-table card"><div className="table-head"><span>WORKER</span><span>TRADE</span><span>SUBMITTED</span><span>STATUS</span><span>ACTION</span></div>{[['Mahesh Kumar', 'Electrician', '26 May 2026', 'Documents review', 'MK', 'coral'], ['Priya Naidu', 'Plumber', '25 May 2026', 'Selfie pending', 'PN', 'purple'], ['Lakshmi Devi', 'Carpenter', '24 May 2026', 'In-person check', 'LD', 'teal'], ['Yusuf Khan', 'Appliance repair', '23 May 2026', 'Documents review', 'YK', 'navy']].map(([name, trade, date, status, initials, tone]) => <div className="table-row" key={name}><div className="table-worker"><div className={`avatar avatar-${tone}`}>{initials}</div><strong>{name}</strong></div><span>{trade}</span><span>{date}</span><span><span className="status-pill review"><span /> {status}</span></span><button className="table-action" onClick={() => { reviewWorker(name); showToast(`${name} opened for admin review`); }}>Review <ChevronRight size={14} /></button></div>)}</div></>;
+function AdminView() {
+  return <section className="page-heading"><div><div className="eyebrow">ADMIN VIEW · PREVIEW</div><h1>Admin tools are not available here</h1><p>This preview does not include admin controls or sample operational records.</p></div></section>;
 }
 
 export default App;

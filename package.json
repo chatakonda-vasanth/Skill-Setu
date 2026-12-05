@@ -19,12 +19,15 @@
     "test:watch": "vitest",
     "test:smoke": "node scripts/smoke.mjs",
     "test:migrations": "node scripts/validate-migrations.mjs",
-    "test:a11y": "vitest run src/a11y.test.tsx",
+    "test:a11y": "vitest run src/a11y.test.tsx && node scripts/check-step61-a11y.mjs",
     "test:server": "node --test server/*.test.mjs",
     "test:dependency-security": "node scripts/check-cross-spawn-security.mjs",
     "test:integration:step53": "node scripts/test-step53-supabase.mjs"
   },
   "dependencies": {
+    "@fontsource/noto-sans": "5.2.8",
+    "@fontsource/noto-sans-devanagari": "5.2.8",
+    "@fontsource/noto-sans-telugu": "5.2.8",
     "@supabase/supabase-js": "^2.119.2",
     "@vitejs/plugin-react": "latest",
     "lucide-react": "latest",
@@ -40,10 +43,12 @@
     "@testing-library/user-event": "^14.6.13",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "axe-core": "4.10.3",
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "jsdom": "^31.0.1",
+    "playwright-core": "1.57.0",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
   }
