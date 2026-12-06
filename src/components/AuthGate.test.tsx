@@ -49,6 +49,9 @@ describe('phone and OTP entry', () => {
     await requestCode(user);
     expect(props.onRequestOtp).toHaveBeenCalledWith('+919876543210');
     expect(screen.getByRole('status')).toHaveTextContent('Provider accepted the code request.');
+    expect(screen.getAllByText(/Resend available in \d+s/)).toHaveLength(1);
+    const themeToggle = screen.getByRole('button', { name: 'Switch to dark theme' });
+    expect(themeToggle.querySelector('svg')).toHaveAttribute('width', '18');
     expect(localStorage.length).toBe(0);
 
     const first = screen.getByRole('textbox', { name: 'Digit 1 of 6' });
@@ -86,7 +89,8 @@ describe('phone and OTP entry', () => {
     await user.click(screen.getByRole('button', { name: 'Verify code' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('This code has expired. Request a new code to continue.');
     expect(onVerifyOtp).toHaveBeenCalledWith('+919876543210', '123456');
-    expect(screen.getByRole('button', { name: /Resend available in/ })).toBeDisabled();
+    expect(screen.getAllByText(/Resend available in \d+s/)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Resend code' })).toBeDisabled();
   });
 
   it('plainly states local sign-in is unavailable and does not collect or persist a phone number', async () => {

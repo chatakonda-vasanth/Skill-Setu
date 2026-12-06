@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Moon, Sun } from 'lucide-react';
 import type { Language } from '../lib/domain';
 
 type Step = 'welcome' | 'role';
@@ -21,7 +22,7 @@ const text = {
     welcomeBody: 'Describe what you need, review the details, and choose how to continue.',
     getStarted: 'Get started', localNote: 'Sign-in is not available in local mode. This preview keeps data on this device.',
     roleEyebrow: 'Choose your role', roleTitle: 'How will you use Skill Setu?',
-    roleBody: 'Choose the option that fits you. You can change this later.', customer: 'I need a service', customerDesc: 'I am looking for help with a repair or service.',
+    roleBody: 'Choose the option that fits you.', customer: 'I need a service', customerDesc: 'I am looking for help with a repair or service.',
     worker: 'I provide a service', workerDesc: 'I offer repair or service work.', continue: 'Continue', back: 'Back',
   },
   TE: {
@@ -30,7 +31,7 @@ const text = {
     welcomeBody: 'మీ అవసరాన్ని వివరించండి, వివరాలను చూసి, ఎలా కొనసాగాలో ఎంచుకోండి.',
     getStarted: 'ప్రారంభించండి', localNote: 'లోకల్ మోడ్‌లో సైన్-ఇన్ అందుబాటులో లేదు. ఈ ప్రివ్యూ డేటాను ఈ పరికరంలోనే ఉంచుతుంది.',
     roleEyebrow: 'మీ పాత్రను ఎంచుకోండి', roleTitle: 'మీరు స్కిల్ సేతును ఎలా ఉపయోగిస్తారు?',
-    roleBody: 'మీకు సరిపోయే ఎంపికను ఎంచుకోండి. దీన్ని తర్వాత మార్చవచ్చు.', customer: 'నాకు సేవ కావాలి', customerDesc: 'మరమ్మత్తు లేదా సేవ కోసం సహాయం కావాలి.',
+    roleBody: 'మీకు సరిపోయే ఎంపికను ఎంచుకోండి.', customer: 'నాకు సేవ కావాలి', customerDesc: 'మరమ్మత్తు లేదా సేవ కోసం సహాయం కావాలి.',
     worker: 'నేను సేవ అందిస్తాను', workerDesc: 'నేను మరమ్మత్తు లేదా సేవా పనులు చేస్తాను.', continue: 'కొనసాగించండి', back: 'వెనక్కి',
   },
   HI: {
@@ -39,7 +40,7 @@ const text = {
     welcomeBody: 'अपनी ज़रूरत बताएँ, विवरण जाँचें और आगे बढ़ने का तरीका चुनें।',
     getStarted: 'शुरू करें', localNote: 'लोकल मोड में साइन-इन उपलब्ध नहीं है। इस प्रीव्यू में डेटा इसी डिवाइस पर रहता है।',
     roleEyebrow: 'अपनी भूमिका चुनें', roleTitle: 'आप स्किल सेतु का उपयोग कैसे करेंगे?',
-    roleBody: 'अपने लिए सही विकल्प चुनें। इसे बाद में बदला जा सकता है।', customer: 'मुझे सेवा चाहिए', customerDesc: 'मुझे मरम्मत या सेवा के लिए मदद चाहिए।',
+    roleBody: 'अपने लिए सही विकल्प चुनें।', customer: 'मुझे सेवा चाहिए', customerDesc: 'मुझे मरम्मत या सेवा के लिए मदद चाहिए।',
     worker: 'मैं सेवा देता/देती हूँ', workerDesc: 'मैं मरम्मत या सेवा का काम करता/करती हूँ।', continue: 'जारी रखें', back: 'वापस',
   },
 } as const;
@@ -61,7 +62,7 @@ export function Onboarding({ step, language, isDark, onLanguageChange, onThemeTo
           <select id="foundation-language" aria-label={copy.language} value={language} onChange={(event) => onLanguageChange(event.target.value as Language)}>
             <option value="EN">English</option><option value="TE">తెలుగు</option><option value="HI">हिन्दी</option>
           </select>
-          <button className="foundation-icon-button" type="button" onClick={onThemeToggle} aria-label={isDark ? copy.light : copy.dark}>{isDark ? '☀' : '◐'}</button>
+          <button className="foundation-icon-button" type="button" onClick={onThemeToggle} aria-label={isDark ? copy.light : copy.dark}>{isDark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}</button>
         </div>
       </header>
       <main className="foundation-main" aria-labelledby="foundation-title">

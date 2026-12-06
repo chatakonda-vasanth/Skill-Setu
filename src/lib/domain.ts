@@ -32,6 +32,7 @@ export type PersistedState = {
   typedIssue: string;
   transcript: string;
   activeJob: ServiceJob | null;
+  customerJobs?: ServiceJob[];
   workerAvailable: boolean;
   workerAcceptedJobId: string | null;
   workerQuote: number | null;

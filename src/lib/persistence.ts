@@ -36,17 +36,19 @@ export function loadState(): PersistedState {
   }
 }
 
-export function saveState(state: PersistedState): void {
-  if (typeof window === 'undefined') return;
+export function saveState(state: PersistedState): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
       ...state,
       version: 1,
-      // Exact addresses, documents and raw image bytes are intentionally not persisted here.
-      activeJob: state.activeJob ? { ...state.activeJob, locality: '' } : null,
+      // Private coordinates, address text, photo filenames, documents and image bytes are never persisted here.
+      activeJob: state.activeJob ? { ...state.activeJob, locality: '', photoName: undefined } : null,
+      customerJobs: state.customerJobs?.map((job) => ({ ...job, locality: '', photoName: undefined })) ?? [],
     }));
+    return true;
   } catch {
-    // Private browsing or a full storage quota should not break the request flow.
+    return false;
   }
 }
 

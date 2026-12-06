@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Moon, Sun } from 'lucide-react';
 import type { BackendResult } from '../lib/backend';
 import type { Language } from '../lib/domain';
 
@@ -112,7 +113,7 @@ export function AuthGate({ configured, loading = false, language, isDark, onLang
         <div className="foundation-tools">
           <label className="visually-hidden" htmlFor="auth-language">{t.lang}</label>
           <select id="auth-language" aria-label={t.lang} value={language} onChange={(event) => onLanguageChange(event.target.value as Language)}><option value="EN">English</option><option value="TE">తెలుగు</option><option value="HI">हिन्दी</option></select>
-          <button className="foundation-icon-button" type="button" onClick={onThemeToggle} aria-label={isDark ? t.light : t.dark}>{isDark ? '☀' : '◐'}</button>
+          <button className="foundation-icon-button" type="button" onClick={onThemeToggle} aria-label={isDark ? t.light : t.dark}>{isDark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}</button>
         </div>
       </header>
       <main className="foundation-main" aria-labelledby="auth-title">
@@ -128,7 +129,7 @@ export function AuthGate({ configured, loading = false, language, isDark, onLang
             </div>
             <p className="resend-hint">{resendSeconds > 0 ? t.resendIn(resendSeconds) : expired ? t.expired : t.otpHelp}</p>
             <button className="foundation-primary" type="button" onClick={() => void verifyCode()} disabled={busy || digits.join('').length !== 6}>{busy ? t.loading : t.verify}</button>
-            <button className="foundation-text-button" type="button" disabled={busy || resendSeconds > 0} onClick={() => void requestCode()}>{resendSeconds > 0 ? t.resendIn(resendSeconds) : t.resend}</button>
+            <button className="foundation-text-button" type="button" disabled={busy || resendSeconds > 0} onClick={() => void requestCode()}>{t.resend}</button>
             <button className="foundation-secondary" type="button" onClick={() => { setSent(false); setPhone(''); setDigits(Array(6).fill('')); setError(''); setExpired(false); setRequestNotice(''); }}>{t.changePhone}</button>
           </> : <>
             <p className="foundation-lede">{t.phoneHelp}</p>

@@ -19,7 +19,7 @@
     "test:watch": "vitest",
     "test:smoke": "node scripts/smoke.mjs",
     "test:migrations": "node scripts/validate-migrations.mjs",
-    "test:a11y": "vitest run src/a11y.test.tsx && node scripts/check-step61-a11y.mjs",
+    "test:a11y": "vitest run src/a11y.test.tsx && node scripts/check-step62-a11y.mjs",
     "test:server": "node --test server/*.test.mjs",
     "test:dependency-security": "node scripts/check-cross-spawn-security.mjs",
     "test:integration:step53": "node scripts/test-step53-supabase.mjs"
