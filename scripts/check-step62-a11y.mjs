@@ -53,6 +53,18 @@ try {
               await page.locator('.foundation-primary').click();
               await page.locator('.otp-group').waitFor({ state: 'visible' });
             }
+            if (journeyScreens.includes(screen)) {
+              const layout = await page.evaluate(() => {
+                const root = document.querySelector('.customer-journey');
+                const back = document.querySelector('.journey-back');
+                const heading = document.querySelector('.journey-heading h1');
+                const rootRect = root?.getBoundingClientRect();
+                const backRect = back?.getBoundingClientRect();
+                const headingRect = heading?.getBoundingClientRect();
+                return { overflow: document.documentElement.scrollWidth > window.innerWidth, backOutside: Boolean(rootRect && backRect && (backRect.left < rootRect.left || backRect.right > rootRect.right)), overlap: Boolean(backRect && headingRect && backRect.left < headingRect.right && backRect.right > headingRect.left && backRect.top < headingRect.bottom && backRect.bottom > headingRect.top) };
+              });
+              if (layout.overflow || layout.backOutside || layout.overlap) failures.push({ screen, language, theme, width, layout });
+            }
             await page.addScriptTag({ path: axePath });
             const report = await page.evaluate(async () => {
               const result = await window.axe.run(document, {
@@ -62,6 +74,11 @@ try {
             });
             checked += 1;
             if (report.violations.length) failures.push({ screen, language, theme, width, violations: report.violations });
+            if (screen === 'create' && width === 360 && language === 'EN' && theme === 'light') {
+              await page.goto(`${url}&photos=2`, { waitUntil: 'domcontentloaded' });
+              await page.locator('.journey-photo-item').nth(1).waitFor({ state: 'visible' });
+              await page.screenshot({ path: path.join(screenshotsDir, 'step62-create-two-photos-EN-light-360.png'), fullPage: true });
+            }
             if (screenshotScreens.includes(screen) && width === 360 && (language === 'EN' || theme === 'light')) {
               const name = `step62-${screen}-${language}-${theme}-360.png`;
               await page.screenshot({ path: path.join(screenshotsDir, name), fullPage: true });

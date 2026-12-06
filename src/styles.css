@@ -676,10 +676,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(11, 111, 102
 
 
 /* Step 6.2 customer journey */
-.harness-sample-notice { margin: 0; padding: 10px 14px; border: 1px solid #8a5200; color: #472a00; background: #fff1cc; font: 700 14px/1.4 'Noto Sans', sans-serif; text-align: center; }
-.app.dark .harness-sample-notice { border-color: #e6b95f; color: #fff0c7; background: #3d2d11; }
 .customer-journey { width: min(100%, 900px); margin: 0 auto; color: var(--ink); }
-.journey-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin: 0 0 24px; }
+.journey-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 24px; }
+.journey-heading > div { min-width: 0; flex: 1; }
 .journey-heading h1 { margin: 4px 0 0; font-size: clamp(26px, 4vw, 34px); line-height: 1.16; letter-spacing: -.035em; }
 .journey-eyebrow { margin: 0; color: var(--teal); font-size: 12px; font-weight: 800; letter-spacing: .12em; }
 .journey-back { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--ink); background: var(--surface); }
@@ -719,7 +718,20 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(11, 111, 102
 .journey-muted, .journey-panel .journey-muted { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .journey-status { padding: 11px 13px; border-radius: var(--radius-sm); color: var(--teal-dark); background: var(--teal-soft); font-size: 16px; line-height: 1.45; }
 .journey-error { margin: 0; padding: 12px 14px; border-radius: var(--radius-sm); color: var(--red); background: var(--red-soft); font-size: 16px; line-height: 1.5; }
+.journey-photo-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.journey-photo-actions .secondary-button { min-height: 48px; font-size: 16px; }
+.journey-photo-actions > span { color: var(--muted); margin-left: auto; font-size: 14px; }
+.journey-file-input { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; clip-path: inset(50%); }
 .journey-photo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.journey-photo-item { min-width: 0; position: relative; }
+.journey-photo-item img { display: block; }
+.journey-photo-remove { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: white; background: rgba(0,0,0,.72); }
+.journey-manual-coordinates { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-low); }
+.journey-manual-coordinates h3 { margin: 0; font-size: 16px; }
+.journey-coordinates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.journey-coordinates .secondary-button { grid-column: 1 / -1; min-height: 48px; font-size: 16px; }
+.journey-jobs-empty { margin-bottom: 20px; }
+.journey-back { flex: 0 0 auto; white-space: nowrap; }
 .journey-photo-grid img { width: 100%; height: 94px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--line); }
 .journey-advisory { display: flex; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--ink); background: var(--surface-low); font-size: 16px; line-height: 1.45; }
 .journey-advisory > svg { flex: 0 0 auto; color: var(--teal); }
@@ -736,7 +748,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(11, 111, 102
 .journey-result .secondary-button { background: var(--surface); }
 
 @media (max-width: 760px) {
-  .journey-heading { align-items: flex-start; margin-bottom: 18px; }
+  .journey-heading { align-items: flex-start; gap: 8px; margin-bottom: 18px; }
+  .journey-heading h1 { overflow-wrap: anywhere; font-size: clamp(22px, 7vw, 30px); }
+  .journey-back { gap: 4px; padding: 0 8px; font-size: 14px; }
+  .journey-coordinates { grid-template-columns: 1fr; }
+  .journey-coordinates .secondary-button { grid-column: auto; }
+  .journey-photo-actions > span { width: 100%; margin-left: 0; }
   .journey-category-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .journey-category { min-height: 92px; padding: 12px; }
   .journey-actions { display: grid; grid-template-columns: 1fr; }

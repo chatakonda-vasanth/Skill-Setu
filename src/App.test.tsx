@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
+beforeEach(() => localStorage.clear());
+
 async function startCustomerApp() {
   render(<App />);
   await userEvent.setup().click(screen.getByRole('button', { name: 'Get started' }));
@@ -215,4 +217,149 @@ describe('customer request journey', () => {
       spy.mockRestore();
     }
   });
+});
+
+describe('Step 6.2b customer-screen polish', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('keeps every customer translation key present in English, Telugu and Hindi', async () => {
+    const { customerJourneyCopy } = await import('./components/CustomerJourney');
+    const keys = Object.keys(customerJourneyCopy.EN).sort();
+    expect(Object.keys(customerJourneyCopy.TE).sort()).toEqual(keys);
+    expect(Object.keys(customerJourneyCopy.HI).sort()).toEqual(keys);
+    for (const language of ['EN', 'TE', 'HI'] as const) {
+      expect(customerJourneyCopy[language].camera).toBeTruthy();
+      expect(customerJourneyCopy[language].gallery).toBeTruthy();
+      expect(customerJourneyCopy[language].photoLimitError).toBeTruthy();
+      expect(customerJourneyCopy[language].manualCoords).toBeTruthy();
+    }
+  });
+
+  it('renders one top-level heading per customer screen and removes the duplicate jobs link', async () => {
+    const user = userEvent.setup();
+    await startCustomerApp();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'My jobs' }));
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.queryByRole('heading', { level: 2, name: 'My jobs' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Request a service' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['TE', 'కెమెరా', 'గ్యాలరీ'],
+    ['HI', 'कैमरा', 'गैलरी'],
+  ] as const)('localizes photo buttons in %s', async (language, camera, gallery) => {
+    const user = userEvent.setup();
+    await startCustomerApp();
+    await user.click(screen.getByRole('button', { name: /సేవను అభ్యర్థించండి|सेवा का अनुरोध करें|Request a service/ }));
+    const toggle = screen.getByRole('button', { name: 'Change language' });
+    const desiredToggles = language === 'TE' ? 1 : 2;
+    for (let index = 0; index < desiredToggles; index += 1) await user.click(toggle);
+    expect(screen.getByRole('button', { name: camera })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: gallery })).toBeInTheDocument();
+  });
+
+  it('shows manual latitude and longitude fields without a disclosure control', async () => {
+    const user = userEvent.setup();
+    await startCustomerApp();
+    await openLocation(user);
+    expect(screen.getByLabelText('Latitude')).toBeVisible();
+    expect(screen.getByLabelText('Longitude')).toBeVisible();
+    expect(screen.queryByText('Enter coordinates manually', { selector: 'summary' })).not.toBeInTheDocument();
+  });
+
+  it('uses the correct photo picker types and keeps removal controls touch-sized', async () => {
+    const user = userEvent.setup();
+    await startCustomerApp();
+    await user.click(screen.getByRole('button', { name: 'Request a service' }));
+    const input = screen.getByLabelText('Add photos (optional)', { selector: 'input' });
+    expect(input).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+    expect(input).toHaveClass('journey-file-input');
+    expect(screen.getByRole('button', { name: 'Camera' })).toHaveClass('secondary-button');
+    expect(screen.getByRole('button', { name: 'Gallery' })).toHaveClass('secondary-button');
+    expect(screen.getByText('0 of 3 photos')).toBeInTheDocument();
+  });
+});
+
+it('adds photos only in memory and supports removal before filling the three-photo limit', async () => {
+  const user = userEvent.setup();
+  const createUrl = vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => `blob:test-${(file as File).name}`);
+  const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  try {
+    await startCustomerApp();
+    await user.click(screen.getByRole('button', { name: 'Request a service' }));
+    const input = screen.getByLabelText('Add photos (optional)', { selector: 'input' });
+    const first = new File(['1'], 'first.jpg', { type: 'image/jpeg' });
+    const second = new File(['2'], 'second.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [first, second] } });
+    expect(await screen.findByText('2 of 3 photos')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Remove photo/ })).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Remove photo 1' }));
+    expect(screen.getByText('1 of 3 photos')).toBeInTheDocument();
+    expect(revokeUrl).toHaveBeenCalledWith('blob:test-first.jpg');
+    fireEvent.change(input, { target: { files: [new File(['3'], 'third.webp', { type: 'image/webp' }), new File(['4'], 'fourth.jpg', { type: 'image/jpeg' }), new File(['5'], 'fifth.png', { type: 'image/png' })] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('You can add up to 3 photos');
+    expect(screen.getByText('1 of 3 photos')).toBeInTheDocument();
+    expect(localStorage.getItem('skillsetu-state-v1')).not.toContain('first.jpg');
+    expect(localStorage.getItem('skillsetu-state-v1')).not.toContain('private-image-bytes');
+  } finally {
+    createUrl.mockRestore();
+    revokeUrl.mockRestore();
+  }
+});
+
+it('uses six different service-category icons', async () => {
+  await startCustomerApp();
+  const tiles = ['Plumbing', 'Electrical', 'Carpentry', 'Appliance', 'AC', 'Painting'].map((name) => screen.getByRole('button', { name }));
+  const iconClasses = tiles.map((tile) => tile.querySelector('svg')?.getAttribute('class'));
+  expect(new Set(iconClasses).size).toBe(6);
+  expect(iconClasses).not.toContain(undefined);
+});
+
+it.each([
+  ['TE'],
+  ['HI'],
+] as const)('localizes request validation in %s', async (language) => {
+  const user = userEvent.setup();
+  await startCustomerApp();
+  await user.click(screen.getByRole('button', { name: 'Request a service' }));
+  const toggle = screen.getByRole('button', { name: 'Change language' });
+  for (let index = 0; index < (language === 'TE' ? 1 : 2); index += 1) await user.click(toggle);
+  // Blank descriptions show a localized validation message after the primary action.
+  const continueButton = screen.getByRole('button', { name: language === 'TE' ? 'సమీక్షకు కొనసాగండి' : 'जाँचने के लिए आगे बढ़ें' });
+  await user.click(continueButton);
+  // Existing domain validation reports the description first, so verify the visible alert is in the chosen script.
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toMatch(language === 'TE' ? /[\u0C00-\u0C7F]/ : /[\u0900-\u097F]/);
+});
+
+it('has exactly one h1 on Create, Review, Location, Posted and Error screens', async () => {
+  const user = userEvent.setup();
+  await startCustomerApp();
+  await user.click(screen.getByRole('button', { name: 'Request a service' }));
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  await user.type(screen.getByRole('textbox', { name: 'Describe what you need' }), 'A tap is leaking in the kitchen');
+  await user.click(screen.getByRole('button', { name: 'Continue to review' }));
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Confirm and post' }));
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Save on this device' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Request saved' })).toBeInTheDocument();
+  expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+
+  await user.click(screen.getByRole('button', { name: 'My jobs' }));
+  await user.click(screen.getByRole('button', { name: 'Request a service' }));
+  await user.type(screen.getByRole('textbox', { name: 'Describe what you need' }), 'A tap is leaking in the kitchen');
+  await user.click(screen.getByRole('button', { name: 'Continue to review' }));
+  await user.click(screen.getByRole('button', { name: 'Confirm and post' }));
+  const original = Storage.prototype.setItem;
+  const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+    if (key === 'skillsetu-state-v1') throw new Error('storage full');
+    return original.call(this, key, value);
+  });
+  try {
+    await user.click(screen.getByRole('button', { name: 'Save on this device' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'We could not save this request.' })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  } finally { spy.mockRestore(); }
 });
