@@ -91,7 +91,7 @@ jobs:
             -v exposed_versions="$STAGING_EXPOSED_VERSIONS" \
             "$STAGING_DB_URL" \
             -f supabase/tests/staging_preflight_readonly.sql \
-            | tee "$RUNNER_TEMP/preflight.txt"
+            | tee "$RUNNER_TEMP/preflight.txt"          grep -q '^PREFLIGHT_PASS' "$RUNNER_TEMP/preflight.txt" || { printf 'Preflight did not pass.\n' >&2; exit 1; }
           {
             printf '### Staging preflight\n\n'
             printf '%s\n' '```text'
