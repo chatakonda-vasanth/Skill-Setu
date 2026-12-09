@@ -28,9 +28,18 @@ expect_fail() {
   local name="$1"; shift
   if ("$@") >/dev/null 2>&1; then printf 'FAIL %s (unexpected pass)\n' "$name"; exit 1; else printf 'PASS %s\n' "$name"; fi
 }
+for required in schema_migrations bad_tables_without_history bad_unexpected_versions bad_noncontiguous_versions bad_nothing_new applied_versions to_apply_versions; do
+  grep -q "$required" "$ROOT/supabase/tests/staging_preflight_readonly.sql" || { printf 'FAIL missing preflight guard %s\n' "$required"; exit 1; }
+done
 mkdir -p "$TMP/exposed"
 staging_guard_prepare_migrations "$TMP/migrations" "$TMP/exposed" 20261202120007_phase4_step5_1_private_job_location.sql false
 write_control dry-run false 20261202120007_phase4_step5_1_private_job_location.sql '' '' "$TMP"
+trimmed_control="$TMP/trimmed-control"
+sed -e 's/^MODE=.*/MODE=  dry-run  /' -e 's/^PROJECT_REF=.*/PROJECT_REF=  staging  /' -e 's/^INCLUDE_008=.*/INCLUDE_008= false  /' -e 's/^APPLY_UP_TO=.*/APPLY_UP_TO= 20261202120007_phase4_step5_1_private_job_location.sql  /' -e 's/^MIGRATIONS_SHA256=.*/MIGRATIONS_SHA256=  '"$(sed -n 's/^MIGRATIONS_SHA256=//p' "$TMP/control")"'  /' "$TMP/control" | sed 's/$/\r/' > "$trimmed_control"
+staging_guard_validate_control "$trimmed_control" "$TMP/migrations" 'postgresql://postgres:pw@db.staging.supabase.co:5432/postgres' staging '' "$TMP/trimmed.env"
+source "$TMP/trimmed.env"
+[[ "$STAGING_EXPOSED_VERSIONS" == 20261202120001,20261202120002,20261202120003,20261202120004,20261202120005,20261202120006,20261202120007 ]] || { printf 'FAIL exposed version output\n'; exit 1; }
+printf 'PASS trimmed-control-values-and-exposed-versions\n'
 expect_fail wrong-ref staging_guard_validate_control "$TMP/control" "$TMP/migrations" 'postgresql://postgres:pw@db.actual.supabase.co:5432/postgres' wrong-ref '' "$TMP/out"
 write_control dry-run false 20261202120007_phase4_step5_1_private_job_location.sql '' '' "$TMP"
 printf '0' > "$TMP/control" # invalid hash/control stub

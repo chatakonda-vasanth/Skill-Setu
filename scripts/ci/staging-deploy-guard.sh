@@ -26,20 +26,20 @@ raise SystemExit("cannot parse Supabase project ref from database URL")
 PY
 }
 
-staging_guard_read_control() {
-  local file="$1"
-  local key value
-  [[ -s "$file" ]] || staging_guard_die "control file is missing or empty"
-  while IFS='=' read -r key value || [[ -n "$key" ]]; do
-    key="${key//[[:space:]]/}"
-    [[ -z "$key" || "${key:0:1}" == "#" ]] && continue
-    printf '%s=%s\n' "$key" "$value"
-  done < "$file"
-}
-
 staging_guard_control_value() {
   local key="$1" file="$2"
-  awk -F= -v wanted="$key" '$1 == wanted { sub(/^[^=]*=/, ""); print; found=1; exit } END { if (!found) exit 2 }' "$file"
+  awk -F= -v wanted="$key" '
+    $1 == wanted {
+      value = substr($0, index($0, "=") + 1)
+      gsub(/\r/, "", value)
+      sub(/^[[:space:]]+/, "", value)
+      sub(/[[:space:]]+$/, "", value)
+      print value
+      found = 1
+      exit
+    }
+    END { if (!found) exit 2 }
+  ' "$file"
 }
 
 staging_guard_hash_migrations() {
@@ -96,6 +96,7 @@ staging_guard_validate_control() {
     printf 'STAGING_INCLUDE_008=%s\n' "$include_008"
     printf 'STAGING_MIGRATIONS_SHA256=%s\n' "$actual_hash"
     printf 'STAGING_EXPOSED_MIGRATIONS=%s\n' "$(find "$exposed_dir" -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort | paste -sd, -)"
+    printf 'STAGING_EXPOSED_VERSIONS=%s\n' "$(find "$exposed_dir" -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sed 's/_.*//' | sort | paste -sd, -)"
     printf 'STAGING_EXPOSED_DIR=%s\n' "$exposed_dir"
   } > "$output"
 }

@@ -12,21 +12,27 @@ concurrency:
   group: staging-deploy
   cancel-in-progress: false
 
-env:
-  PGOPTIONS: -c default_transaction_read_only=on
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install Supabase CLI
-        uses: supabase/setup-cli@v1.5.0
+        uses: supabase/setup-cli@d347ba47d3fb7eeeddbbc793bc8d4779caf773ea # v1.5.0
         with:
           version: 2.122.1
+
+      - name: Install PostgreSQL client
+        run: |
+          set -Eeuo pipefail
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          psql --version
 
       - name: Validate control file and expose migrations
         id: control
@@ -36,7 +42,20 @@ jobs:
           PRODUCTION_PROJECT_REF: ${{ vars.PRODUCTION_PROJECT_REF }}
         run: |
           set -Eeuo pipefail
-          printf '::add-mask::%s\n' "$STAGING_DB_URL"
+          mask_db_url() {
+            local url="$1" authority userinfo password
+            printf '::add-mask::%s\n' "$url"
+            authority="${url#*://}"
+            authority="${authority%%/*}"
+            if [[ "$authority" == *@* ]]; then
+              userinfo="${authority%@*}"
+              if [[ "$userinfo" == *:* ]]; then
+                password="${userinfo#*:}"
+                printf '::add-mask::%s\n' "$password"
+              fi
+            fi
+          }
+          mask_db_url "$STAGING_DB_URL"
           source scripts/ci/staging-deploy-guard.sh
           staging_guard_validate_control \
             supabase/staging/DEPLOY_CONTROL.txt \
@@ -49,20 +68,34 @@ jobs:
           source "$RUNNER_TEMP/staging-guard.env"
           printf 'Exposed migrations: %s\n' "$STAGING_EXPOSED_MIGRATIONS"
 
-      - name: Run read-only preflight
+      - name: Run history-aware read-only preflight
         env:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
         run: |
           set -Eeuo pipefail
-          printf '::add-mask::%s\n' "$STAGING_DB_URL"
-          metadata="$(supabase db query --db-url "$STAGING_DB_URL" --read-only --file supabase/tests/staging_preflight_readonly.sql --output csv)"
-          printf '%s\n' "$metadata" | tee "$RUNNER_TEMP/preflight.csv"
-          app_count="$(supabase db query --db-url "$STAGING_DB_URL" --read-only --output csv 'SELECT count(*)::integer FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '\''public'\'' AND c.relkind IN ('\''r'\'', '\''p'\'');' | tail -n 1 | tr -d '\r')"
-          [[ "$app_count" == 0 ]] || { printf 'Preflight refused: application tables already exist (%s).\n' "$app_count" >&2; exit 1; }
+          mask_db_url() {
+            local url="$1" authority userinfo password
+            printf '::add-mask::%s\n' "$url"
+            authority="${url#*://}"
+            authority="${authority%%/*}"
+            if [[ "$authority" == *@* ]]; then
+              userinfo="${authority%@*}"
+              if [[ "$userinfo" == *:* ]]; then
+                password="${userinfo#*:}"
+                printf '::add-mask::%s\n' "$password"
+              fi
+            fi
+          }
+          mask_db_url "$STAGING_DB_URL"
+          psql -X -q -v ON_ERROR_STOP=1 \
+            -v exposed_versions="$STAGING_EXPOSED_VERSIONS" \
+            "$STAGING_DB_URL" \
+            -f supabase/tests/staging_preflight_readonly.sql \
+            | tee "$RUNNER_TEMP/preflight.txt"
           {
             printf '### Staging preflight\n\n'
-            printf '%s\n\n' '```text'
-            cat "$RUNNER_TEMP/preflight.csv"
+            printf '%s\n' '```text'
+            cat "$RUNNER_TEMP/preflight.txt"
             printf '%s\n' '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -82,17 +115,30 @@ jobs:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
         run: |
           set -Eeuo pipefail
-          printf '::add-mask::%s\n' "$STAGING_DB_URL"
+          mask_db_url() {
+            local url="$1" authority userinfo password
+            printf '::add-mask::%s\n' "$url"
+            authority="${url#*://}"
+            authority="${authority%%/*}"
+            if [[ "$authority" == *@* ]]; then
+              userinfo="${authority%@*}"
+              if [[ "$userinfo" == *:* ]]; then
+                password="${userinfo#*:}"
+                printf '::add-mask::%s\n' "$password"
+              fi
+            fi
+          }
+          mask_db_url "$STAGING_DB_URL"
           case "$STAGING_MODE" in
             preflight)
               printf 'Mode: preflight; no migrations applied.\n'
               ;;
             dry-run)
-              (cd "$STAGING_WORKSPACE" && env -u PGOPTIONS supabase db push --db-url "$STAGING_DB_URL" --dry-run)
+              (cd "$STAGING_WORKSPACE" && supabase db push --db-url "$STAGING_DB_URL" --dry-run)
               printf 'Mode: dry-run; no migrations applied.\n'
               ;;
             apply)
-              (cd "$STAGING_WORKSPACE" && env -u PGOPTIONS supabase db push --db-url "$STAGING_DB_URL")
+              (cd "$STAGING_WORKSPACE" && supabase db push --db-url "$STAGING_DB_URL")
               printf 'Mode: apply; selected migrations applied.\n'
               ;;
             *)
@@ -107,20 +153,42 @@ jobs:
           STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
         run: |
           set -Eeuo pipefail
-          printf '::add-mask::%s\n' "$STAGING_DB_URL"
-          result="$(supabase db query --db-url "$STAGING_DB_URL" --read-only --file supabase/tests/staging_verify_readonly.sql --output csv)"
-          printf '%s\n' "$result" | tee "$RUNNER_TEMP/staging-verify.csv"
-          if printf '%s\n' "$result" | grep -q 'FAIL'; then
+          mask_db_url() {
+            local url="$1" authority userinfo password
+            printf '::add-mask::%s\n' "$url"
+            authority="${url#*://}"
+            authority="${authority%%/*}"
+            if [[ "$authority" == *@* ]]; then
+              userinfo="${authority%@*}"
+              if [[ "$userinfo" == *:* ]]; then
+                password="${userinfo#*:}"
+                printf '::add-mask::%s\n' "$password"
+              fi
+            fi
+          }
+          mask_db_url "$STAGING_DB_URL"
+          psql -X -q -v ON_ERROR_STOP=1 \
+            -v exposed_versions="$STAGING_EXPOSED_VERSIONS" \
+            "$STAGING_DB_URL" \
+            -f supabase/tests/staging_verify_readonly.sql \
+            | tee "$RUNNER_TEMP/staging-verify.txt"
+          if grep -q 'FAIL' "$RUNNER_TEMP/staging-verify.txt"; then
             printf 'Read-only staging verification failed.\n' >&2
             exit 1
           fi
+          actual_applied="$(psql -X -q -v ON_ERROR_STOP=1 -At "$STAGING_DB_URL" -c "SET default_transaction_read_only = on; SELECT coalesce(string_agg(version::text, ',' ORDER BY version::text), '') FROM supabase_migrations.schema_migrations;")"
+          printf 'ACTUAL_APPLIED_VERSIONS=%s\n' "$actual_applied"
+          [[ "$actual_applied" == "$STAGING_EXPOSED_VERSIONS" ]] || {
+            printf 'Applied migration history differs from exposed set.\n' >&2
+            exit 1
+          }
           {
             printf '### Staging deployment result\n\n'
             printf -- '- Exposed migrations: `%s`\n' "$STAGING_EXPOSED_MIGRATIONS"
-            printf -- '- Applied migrations: `%s`\n' "$STAGING_EXPOSED_MIGRATIONS"
+            printf -- '- Applied migrations: `%s`\n' "$actual_applied"
             printf -- '- Read-only verification: `PASS`\n\n'
             printf '%s\n' '```text'
-            cat "$RUNNER_TEMP/staging-verify.csv"
+            cat "$RUNNER_TEMP/staging-verify.txt"
             printf '%s\n' '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
