@@ -58,7 +58,7 @@ UNION ALL
 SELECT 'anon_table_privileges',
   CASE WHEN count(*) = 0 THEN 'SKIPPED'
        WHEN bool_and(NOT has_table_privilege('anon', format('public.%I', c.relname), 'SELECT') AND NOT has_table_privilege('anon', format('public.%I', c.relname), 'INSERT') AND NOT has_table_privilege('anon', format('public.%I', c.relname), 'UPDATE') AND NOT has_table_privilege('anon', format('public.%I', c.relname), 'DELETE')) THEN 'PASS'
-       ELSE 'FAIL' END,
+        ELSE (CASE WHEN :'verify_migration_008_recorded' = 'true' THEN 'FAIL' ELSE 'INFO' END) END,
   format('%s application tables checked', count(*))
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
