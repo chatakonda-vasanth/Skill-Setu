@@ -1,0 +1,135 @@
+name: Staging deployment
+
+on:
+  push:
+    branches:
+      - staging-deploy
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+
+env:
+  PGOPTIONS: -c default_transaction_read_only=on
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4.2.2
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1.5.0
+        with:
+          version: 2.122.1
+
+      - name: Validate control file and expose migrations
+        id: control
+        env:
+          STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
+          STAGING_PROJECT_REF: ${{ vars.STAGING_PROJECT_REF }}
+          PRODUCTION_PROJECT_REF: ${{ vars.PRODUCTION_PROJECT_REF }}
+        run: |
+          set -Eeuo pipefail
+          printf '::add-mask::%s\n' "$STAGING_DB_URL"
+          source scripts/ci/staging-deploy-guard.sh
+          staging_guard_validate_control \
+            supabase/staging/DEPLOY_CONTROL.txt \
+            supabase/migrations \
+            "$STAGING_DB_URL" \
+            "$STAGING_PROJECT_REF" \
+            "${PRODUCTION_PROJECT_REF:-}" \
+            "$RUNNER_TEMP/staging-guard.env"
+          cat "$RUNNER_TEMP/staging-guard.env" >> "$GITHUB_ENV"
+          source "$RUNNER_TEMP/staging-guard.env"
+          printf 'Exposed migrations: %s\n' "$STAGING_EXPOSED_MIGRATIONS"
+
+      - name: Run read-only preflight
+        env:
+          STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
+        run: |
+          set -Eeuo pipefail
+          printf '::add-mask::%s\n' "$STAGING_DB_URL"
+          metadata="$(supabase db query --db-url "$STAGING_DB_URL" --read-only --file supabase/tests/staging_preflight_readonly.sql --output csv)"
+          printf '%s\n' "$metadata" | tee "$RUNNER_TEMP/preflight.csv"
+          app_count="$(supabase db query --db-url "$STAGING_DB_URL" --read-only --output csv 'SELECT count(*)::integer FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '\''public'\'' AND c.relkind IN ('\''r'\'', '\''p'\'');' | tail -n 1 | tr -d '\r')"
+          [[ "$app_count" == 0 ]] || { printf 'Preflight refused: application tables already exist (%s).\n' "$app_count" >&2; exit 1; }
+          {
+            printf '### Staging preflight\n\n'
+            printf '%s\n\n' '```text'
+            cat "$RUNNER_TEMP/preflight.csv"
+            printf '%s\n' '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prepare isolated migration workspace
+        run: |
+          set -Eeuo pipefail
+          work="$RUNNER_TEMP/staging-workspace"
+          mkdir -p "$work"
+          cp -a supabase "$work/supabase"
+          find "$work/supabase/migrations" -maxdepth 1 -type f -name '*.sql' -delete
+          cp "$STAGING_EXPOSED_DIR"/*.sql "$work/supabase/migrations/"
+          printf 'STAGING_WORKSPACE=%s\n' "$work" >> "$GITHUB_ENV"
+          printf 'Exposed migration files: %s\n' "$STAGING_EXPOSED_MIGRATIONS"
+
+      - name: Execute selected mode
+        env:
+          STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
+        run: |
+          set -Eeuo pipefail
+          printf '::add-mask::%s\n' "$STAGING_DB_URL"
+          case "$STAGING_MODE" in
+            preflight)
+              printf 'Mode: preflight; no migrations applied.\n'
+              ;;
+            dry-run)
+              (cd "$STAGING_WORKSPACE" && env -u PGOPTIONS supabase db push --db-url "$STAGING_DB_URL" --dry-run)
+              printf 'Mode: dry-run; no migrations applied.\n'
+              ;;
+            apply)
+              (cd "$STAGING_WORKSPACE" && env -u PGOPTIONS supabase db push --db-url "$STAGING_DB_URL")
+              printf 'Mode: apply; selected migrations applied.\n'
+              ;;
+            *)
+              printf 'Unexpected mode: %s\n' "$STAGING_MODE" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Verify applied objects read-only
+        if: env.STAGING_MODE == 'apply'
+        env:
+          STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
+        run: |
+          set -Eeuo pipefail
+          printf '::add-mask::%s\n' "$STAGING_DB_URL"
+          result="$(supabase db query --db-url "$STAGING_DB_URL" --read-only --file supabase/tests/staging_verify_readonly.sql --output csv)"
+          printf '%s\n' "$result" | tee "$RUNNER_TEMP/staging-verify.csv"
+          if printf '%s\n' "$result" | grep -q 'FAIL'; then
+            printf 'Read-only staging verification failed.\n' >&2
+            exit 1
+          fi
+          {
+            printf '### Staging deployment result\n\n'
+            printf -- '- Exposed migrations: `%s`\n' "$STAGING_EXPOSED_MIGRATIONS"
+            printf -- '- Applied migrations: `%s`\n' "$STAGING_EXPOSED_MIGRATIONS"
+            printf -- '- Read-only verification: `PASS`\n\n'
+            printf '%s\n' '```text'
+            cat "$RUNNER_TEMP/staging-verify.csv"
+            printf '%s\n' '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize non-apply result
+        if: env.STAGING_MODE != 'apply'
+        run: |
+          {
+            printf '### Staging deployment result\n\n'
+            printf -- '- Exposed migrations: `%s`\n' "$STAGING_EXPOSED_MIGRATIONS"
+            printf -- '- Applied migrations: `none`\n'
+            printf -- '- Read-only verification: `skipped (mode=%s)`\n' "$STAGING_MODE"
+          } >> "$GITHUB_STEP_SUMMARY"

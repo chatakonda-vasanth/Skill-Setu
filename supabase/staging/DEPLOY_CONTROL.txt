@@ -1,0 +1,9 @@
+# Staging-only deployment controls. Replace placeholders only in the staging branch.
+# This file is read by .github/workflows/staging-deploy.yml.
+PROJECT_REF=REPLACE_ME
+MIGRATIONS_SHA256=2d35ca965fafa46af9edb396b250fefa00827d3ec063cf962d57c60395a21393
+MODE=preflight
+INCLUDE_008=false
+CONFIRM=
+CONFIRM_008=
+APPLY_UP_TO=20261202120007_phase4_step5_1_private_job_location.sql
