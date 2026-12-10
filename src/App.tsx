@@ -221,6 +221,10 @@ function App() {
     return () => { window.removeEventListener('online', handleOnline); window.removeEventListener('offline', handleOffline); };
   }, []);
 
+  useEffect(() => () => {
+    photoPreviews.forEach((url) => URL.revokeObjectURL(url));
+  }, [photoPreviews]);
+
   useEffect(() => {
     if (!supabaseConfigured || !isPublished || job.id.startsWith('job_')) return undefined;
     const subscription = subscribeToJob(job.id, (remoteJob) => setJob(remoteJob));
